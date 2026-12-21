@@ -765,3 +765,6 @@ body.intro-on { overflow: hidden; }
   .t10-rank { font-size: 32px; }
   .t10-info b { font-size: 12px; }
 }
+
+/* v20: TOP 10 안에서 위아래로 스크롤되지 않게 — 세로로 밀면 페이지 전체가 움직임 */
+.t10-track { overflow-x: auto; overflow-y: hidden; overscroll-behavior-y: auto; touch-action: pan-x pan-y; }
