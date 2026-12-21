@@ -1,4 +1,4 @@
-import { createStore } from "./store.js?v=6";
+import { createStore, DEFAULT_SETTINGS } from "./store.js?v=7";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -26,6 +26,7 @@ const ICON = {
   down: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>',
   x: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
   logout: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>',
+  download: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>',
   google: '<svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>',
 };
 
@@ -64,6 +65,125 @@ async function getAll(force = false) {
   if (!cache || force) cache = await store.list();
   return cache;
 }
+let settings = null; // 관리자 설정 캐시
+async function getSettings(force = false) {
+  if (!settings || force) settings = await store.getSettings().catch(() => ({ ...DEFAULT_SETTINGS }));
+  return settings;
+}
+// 지금 사용자가 길게 눌러 레시피를 볼 수 있는지
+function canPeek(st = settings || DEFAULT_SETTINGS) {
+  const u = store.user;
+  if (u?.isAdmin) return st.peek !== "off" || st.adminTap;
+  return st.peek === "all" || (st.peek === "members" && !!u);
+}
+const adminTaps = (st = settings || DEFAULT_SETTINGS) => !!(store.user?.isAdmin && st.adminTap);
+
+// ───────── 앱 설치(PWA) ─────────
+let installEvt = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; document.body.classList.add("can-install"); });
+window.addEventListener("appinstalled", () => { installEvt = null; toast("Bar-0갑 앱을 설치했어요 🍸"); document.body.classList.add("installed"); });
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const ua = navigator.userAgent;
+const isIOS = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+const inApp = /KAKAOTALK|NAVER|Instagram|FBAN|FBAV|Line\//i.test(ua);
+async function installApp() {
+  if (installEvt) {
+    installEvt.prompt();
+    const r = await installEvt.userChoice.catch(() => null);
+    if (r?.outcome === "accepted") installEvt = null;
+    return;
+  }
+  const steps = inApp
+    ? [`오른쪽 위(또는 아래) <b>⋮ / ⋯</b> 메뉴를 눌러요`, `<b>다른 브라우저로 열기</b>를 골라 ${isIOS ? "Safari" : "Chrome"}에서 열어요`, `다시 <b>앱 설치</b> 버튼을 눌러요`]
+    : isIOS
+      ? [`Safari 아래쪽 <b>공유 버튼</b> <span class="ios-share">⬆︎</span>을 눌러요`, `목록을 내려 <b>홈 화면에 추가</b>를 눌러요`, `오른쪽 위 <b>추가</b>를 누르면 끝!`]
+      : [`브라우저 오른쪽 위 <b>⋮</b> 메뉴를 눌러요`, `<b>앱 설치</b> 또는 <b>홈 화면에 추가</b>를 눌러요`, `<b>설치</b>를 누르면 끝!`];
+  openSheet(`
+    <div class="sheet-body install-guide">
+      <img src="icons/icon-192.png" alt="" width="72" height="72">
+      <h3>홈 화면에 Bar-0갑 추가</h3>
+      <p class="muted small">${inApp ? "카카오톡 같은 앱 안의 브라우저에서는 설치가 안 돼요." : "앱처럼 전체 화면으로 바로 열려요."}</p>
+      <ol>${steps.map((t) => `<li><span>${t}</span></li>`).join("")}</ol>
+      <button class="btn btn-primary" data-close>알겠어요</button>
+    </div>`);
+}
+
+// ───────── 아래에서 올라오는 시트(레시피 미리보기·설치 안내) ─────────
+function openSheet(html, cls = "") {
+  closeSheet(true);
+  const el = document.createElement("div");
+  el.className = `bsheet ${cls}`;
+  el.innerHTML = `<div class="bsheet-bg" data-close></div><div class="bsheet-panel" role="dialog" aria-modal="true"><span class="grab" aria-hidden="true"></span>${html}</div>`;
+  document.body.appendChild(el);
+  document.body.classList.add("sheet-open");
+  requestAnimationFrame(() => el.classList.add("on"));
+  el.addEventListener("click", (e) => { if (e.target.closest("[data-close]")) closeSheet(); });
+  // 아래로 끌어내려 닫기
+  const panel = $(".bsheet-panel", el);
+  let y0 = null, dy = 0;
+  panel.addEventListener("touchstart", (e) => { if (panel.scrollTop <= 0) { y0 = e.touches[0].clientY; dy = 0; } }, { passive: true });
+  panel.addEventListener("touchmove", (e) => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy > 0) { panel.style.transform = `translateY(${dy}px)`; panel.style.transition = "none"; }
+  }, { passive: true });
+  panel.addEventListener("touchend", () => {
+    panel.style.transition = ""; panel.style.transform = "";
+    if (y0 !== null && dy > 90) closeSheet();
+    y0 = null;
+  });
+  closeSheet.onKey = (e) => { if (e.key === "Escape") closeSheet(); };
+  document.addEventListener("keydown", closeSheet.onKey);
+  return el;
+}
+function closeSheet(now = false) {
+  document.removeEventListener("keydown", closeSheet.onKey || (() => {}));
+  $$(".bsheet").forEach((el) => {
+    if (now) return el.remove();
+    el.classList.remove("on");
+    setTimeout(() => el.remove(), 320);
+  });
+  document.body.classList.remove("sheet-open");
+}
+
+function peekRecipe(c) {
+  const u = store.user;
+  openSheet(`
+    <div class="sheet-body peek">
+      <div class="peek-top">
+        <img src="${esc(c.image || "")}" alt="">
+        <div class="recipe">${recipeHTML(c)}</div>
+      </div>
+      <div class="peek-actions">
+        <a class="btn btn-primary" href="#/c/${encodeURIComponent(c.id)}" data-close>자세히 · 후기 보기</a>
+        ${u?.isAdmin ? `<a class="btn" href="#/admin/edit/${encodeURIComponent(c.id)}" data-close>레시피 수정</a>` : ""}
+      </div>
+    </div>`, "peek-sheet");
+  navigator.vibrate?.(12);
+}
+
+// 사진 길게 누르기 감지 (손가락이 움직이면 스크롤로 보고 취소)
+function onLongPress(root, selector, holdMs, fire) {
+  let t = null, sx = 0, sy = 0, target = null;
+  const cancel = () => { clearTimeout(t); t = null; target?.classList.remove("pressing"); };
+  root.addEventListener("pointerdown", (e) => {
+    const el = e.target.closest(selector);
+    if (!el || e.button > 0 || e.target.closest("[data-like]")) return;
+    target = el; sx = e.clientX; sy = e.clientY;
+    el.classList.add("pressing");
+    t = setTimeout(() => { t = null; el.classList.remove("pressing"); el.dataset.fired = "1"; fire(el); }, holdMs);
+  });
+  root.addEventListener("pointermove", (e) => { if (t && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel(); });
+  ["pointerup", "pointercancel"].forEach((ev) => root.addEventListener(ev, () => { if (t) cancel(); }));
+  root.addEventListener("scroll", cancel, { passive: true });
+  // 길게 누른 뒤 손을 뗄 때 생기는 클릭(페이지 이동)은 막기
+  root.addEventListener("click", (e) => {
+    const el = e.target.closest(selector);
+    if (el?.dataset.fired) { e.preventDefault(); e.stopPropagation(); delete el.dataset.fired; }
+  }, true);
+  root.addEventListener("contextmenu", (e) => { if (e.target.closest(selector)) e.preventDefault(); });
+}
+
 function setView(html) {
   app.innerHTML = html;
   app.classList.remove("view-enter");
@@ -134,12 +254,13 @@ async function viewLogin(mode = "login") {
   const draw = () => {
     setView(`
       <section class="gate-wrap">
+        ${isStandalone() ? "" : `<button type="button" class="install-pill" id="installBtn">${ICON.download} 앱 설치</button>`}
         <div class="gate-art" aria-hidden="true">
           <div class="gate-stack">${pics.map((c, i) => `<img src="${esc(c.image)}" alt="" style="--k:${i}">`).join("")}</div>
           <div class="gate-brand">
             <span class="gate-eyebrow">Cocktail Bar · Menu & Recipe</span>
             <div class="gate-logo" aria-label="Bar-0갑"><span class="zero-wrap"><span class="bar">Bar</span><span class="zero">0</span></span>갑</div>
-            <p>한 잔과 나 사이, 거리 0.</p>
+            <p>한 잔.. 너와 나 사이, 거리 0.</p>
           </div>
         </div>
 
@@ -163,6 +284,7 @@ async function viewLogin(mode = "login") {
           ${isDemo ? `<br><br>지금은 <b>데모 모드</b>예요. 데모 관리자: <code>admin@zerogap.demo</code> / <code>zerogap1234</code>` : ""}</p>
         </form>
       </section>`);
+    $("#installBtn")?.addEventListener("click", installApp);
     $$("[data-mode]").forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; history.replaceState(null, "", mode === "signup" ? "#/signup" : "#/login"); draw(); }));
     $("#guestBtn").addEventListener("click", (e) => { e.preventDefault(); setGuest(true); location.hash = takeNext(); });
     const done = () => {
@@ -193,6 +315,36 @@ async function viewLogin(mode = "login") {
   };
   draw();
   window.scrollTo({ top: 0 });
+  playIntro();
+}
+
+// 로그인 화면 인트로: "한 잔.." → "너와 나 사이, 거리 0" → "Bar 0 gap" → "Bar-0갑"
+function playIntro() {
+  const KEY = "zg_intro";
+  try { if (sessionStorage.getItem(KEY)) return; sessionStorage.setItem(KEY, "1"); } catch {}
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const el = document.createElement("div");
+  el.className = "intro";
+  el.setAttribute("aria-hidden", "true");
+  el.innerHTML = `
+    <div class="intro-lines">
+      <p class="i1">한 잔..</p>
+      <p class="i2">너와 나 사이, <b>거리 0</b></p>
+    </div>
+    <div class="i3">
+      <span class="i3-zero"><span class="i3-bar">Bar</span><span class="i3-0">0</span></span><span class="i3-g"><span class="g-en">gap</span><span class="g-ko">갑</span></span>
+    </div>
+    <span class="intro-skip">탭하면 건너뛰기</span>`;
+  document.body.appendChild(el);
+  document.body.classList.add("intro-on");
+  const end = () => {
+    if (!el.isConnected) return;
+    el.classList.add("out");
+    document.body.classList.remove("intro-on");
+    setTimeout(() => el.remove(), 600);
+  };
+  el.addEventListener("click", end);
+  setTimeout(end, 4700);
 }
 
 // ───────────────────────── 공용 렌더: 레시피 패널 ─────────────────────────
@@ -224,7 +376,8 @@ function recipeHTML(c) {
 
 // ───────────────────────── 홈 ─────────────────────────
 async function viewHome() {
-  const all = await getAll();
+  const [all, st] = await Promise.all([getAll(), getSettings()]);
+  const peekOn = canPeek(st);
   const counts = Object.fromEntries(CATEGORIES.map((c) => [c, all.filter((x) => x.category === c).length]));
   const totalLikes = all.reduce((a, c) => a + (c.likes?.length || 0), 0);
   const names = all.slice(0, 30).map((c) => c.nameEn || c.name);
@@ -236,7 +389,7 @@ async function viewHome() {
       <div class="hero-copy">
       <span class="hero-eyebrow">Cocktail Menu · ${new Date().getFullYear()}</span>
       <h1 class="hero-title" aria-label="Bar-0갑"><span class="zero-wrap"><span class="bar">Bar</span><span class="zero">0</span></span><span>갑</span><span class="en">zero gap</span></h1>
-      <p class="hero-sub">한 잔과 나 사이, <b>거리 0</b>. 오늘 기분에 딱 맞는 한 잔을 골라보세요. 사진을 누르면 레시피가 열려요.</p>
+      <p class="hero-sub">한 잔과 나 사이, <b>거리 0</b>. 오늘 기분에 딱 맞는 한 잔을 골라보세요. ${adminTaps(st) ? "사진을 누르면 레시피가 바로 떠요." : peekOn ? "사진을 <b>꾹 누르면</b> 레시피가 바로 보여요." : "사진을 누르면 레시피가 열려요."}</p>
       <div class="hero-stats">
         <span class="stat"><b>${all.length}</b>가지 칵테일</span>
         <span class="stat"><b>${CATEGORIES.filter((c) => counts[c]).length}</b>가지 베이스</span>
@@ -264,18 +417,43 @@ async function viewHome() {
     const me = store.user?.uid;
     $("#grid").innerHTML = list.length
       ? list.map((c, i) => `
-        <a class="card" href="#/c/${encodeURIComponent(c.id)}" style="--i:${Math.min(i, 24)}">
-          <img src="${esc(c.image || "")}" alt="${esc(c.name)}" loading="lazy" decoding="async">
-          <span class="card-like ${me && c.likes?.includes(me) ? "on" : ""}">${ICON.heartSm}${c.likes?.length || 0}</span>
+        <a class="card${peekOn ? " peekable" : ""}" href="#/c/${encodeURIComponent(c.id)}" data-id="${esc(c.id)}" style="--i:${Math.min(i, 24)}" draggable="false">
+          <img src="${esc(c.image || "")}" alt="${esc(c.name)}" loading="lazy" decoding="async" draggable="false">
           <div class="card-body">
-            <span class="card-cat">${esc(c.category || "")}</span>
-            <span class="card-name">${esc(c.name)}</span>
-            ${c.nameEn ? `<span class="card-en">${esc(c.nameEn)}</span>` : ""}
+            <div class="card-text">
+              <span class="card-cat">${esc(c.category || "")}</span>
+              <span class="card-name">${esc(c.name)}</span>
+              ${c.nameEn ? `<span class="card-en">${esc(c.nameEn)}</span>` : ""}
+            </div>
+            <span class="card-like ${me && c.likes?.includes(me) ? "on" : ""}" role="button" tabindex="0" data-like="${esc(c.id)}" aria-label="좋아요" aria-pressed="${!!(me && c.likes?.includes(me))}">${ICON.heartSm}<b>${c.likes?.length || 0}</b></span>
           </div>
         </a>`).join("")
       : `<div class="empty" style="grid-column:1/-1">찾는 칵테일이 없어요 🍸<br><span class="small">다른 이름이나 재료로 검색해보세요.</span></div>`;
   };
   drawGrid();
+  const grid = $("#grid");
+  const byId = (id) => all.find((x) => x.id === id);
+  // 카드의 하트: 바로 좋아요 (비로그인은 로그인 화면으로)
+  const likeFromCard = async (btn) => {
+    if (!store.user) return openAuth();
+    const c = byId(btn.dataset.like);
+    try {
+      c.likes = await store.toggleLike(c.id);
+      const on = c.likes.includes(store.user.uid);
+      btn.classList.toggle("on", on);
+      btn.setAttribute("aria-pressed", on);
+      $("b", btn).textContent = c.likes.length;
+      btn.classList.remove("pop"); void btn.offsetWidth; if (on) { btn.classList.add("pop"); navigator.vibrate?.(8); }
+    } catch (e) { toast(e.message); }
+  };
+  grid.addEventListener("click", (e) => {
+    const lk = e.target.closest("[data-like]");
+    if (lk) { e.preventDefault(); e.stopPropagation(); return likeFromCard(lk); }
+    const card = e.target.closest(".card");
+    if (card && adminTaps(st)) { e.preventDefault(); peekRecipe(byId(card.dataset.id)); }
+  });
+  grid.addEventListener("keydown", (e) => { const lk = e.target.closest("[data-like]"); if (lk && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); likeFromCard(lk); } });
+  if (peekOn) onLongPress(grid, ".card", st.holdMs || 450, (card) => peekRecipe(byId(card.dataset.id)));
   $("#q").addEventListener("input", (e) => { filter.q = e.target.value; drawGrid(); });
   $$("#chips .chip").forEach((b) => b.addEventListener("click", () => {
     filter.cat = b.dataset.cat;
@@ -293,11 +471,12 @@ async function viewDetail(id) {
   setView(`
     <a class="back" href="#/">${ICON.back} 전체 메뉴</a>
     <article class="detail">
-      <div class="photo"><img src="${esc(c.image || "")}" alt="${esc(c.name)}"><div class="photo-glow"></div></div>
+      <div class="photo"><img src="${esc(c.image || "")}" alt="${esc(c.name)}"><div class="photo-glow"></div>
+        <button class="like-fab ${liked() ? "on" : ""}" id="likeBtn" aria-pressed="${liked()}" aria-label="좋아요">${ICON.heart}<b id="likeN">${c.likes?.length || 0}</b></button>
+      </div>
       <div class="recipe">
         ${recipeHTML(c)}
         <div class="actions">
-          <button class="btn like-btn ${liked() ? "on" : ""}" id="likeBtn" aria-pressed="${liked()}">${ICON.heart}<span>좋아요</span><b id="likeN">${c.likes?.length || 0}</b></button>
           <button class="btn" id="shareBtn">${ICON.share} 공유</button>
           ${u?.isAdmin ? `<a class="btn btn-ghost" href="#/admin/edit/${encodeURIComponent(c.id)}">레시피 수정</a>` : ""}
         </div>
@@ -327,7 +506,7 @@ async function viewDetail(id) {
       c.likes = await store.toggleLike(c.id);
       btn.classList.toggle("on", liked());
       btn.setAttribute("aria-pressed", liked());
-      btn.classList.remove("pop"); void btn.offsetWidth; if (liked()) btn.classList.add("pop");
+      btn.classList.remove("pop"); void btn.offsetWidth; if (liked()) { btn.classList.add("pop"); navigator.vibrate?.(8); }
       $("#likeN").textContent = c.likes.length;
     } catch (err) { toast(err.message); }
   });
@@ -392,7 +571,8 @@ function adminGuard() {
 
 async function viewAdmin() {
   if (!adminGuard()) return;
-  const all = await getAll(true);
+  const [all, st] = await Promise.all([getAll(true), getSettings(true)]);
+  const opt = (name, val, label, cur) => `<button type="button" class="${String(cur) === String(val) ? "on" : ""}" data-set="${name}" data-val="${val}">${label}</button>`;
   setView(`
     <div class="page-head">
       <h1>메뉴 관리<em>admin</em></h1>
@@ -405,6 +585,21 @@ async function viewAdmin() {
         <p>아직 등록된 메뉴가 없어요.</p>
         <button class="btn btn-primary" id="seedBtn">기본 메뉴 89종 불러오기</button>
       </div>` : ""}
+    <section class="ed-section settings" id="settings">
+      <h3 class="set-title">메뉴 사진 동작 설정 <span class="muted small">손님 화면에 바로 적용돼요</span></h3>
+      <div class="set-row">
+        <div><b>사진 꾹 눌러 레시피 미리보기</b><p>누가 볼 수 있을지 정해요</p></div>
+        <div class="seg seg-4">${opt("peek", "all", "모두", st.peek)}${opt("peek", "members", "회원만", st.peek)}${opt("peek", "admin", "관리자만", st.peek)}${opt("peek", "off", "끄기", st.peek)}</div>
+      </div>
+      <div class="set-row">
+        <div><b>누르고 있는 시간</b><p>짧을수록 빨리 떠요</p></div>
+        <div class="seg seg-3">${opt("holdMs", 300, "짧게", st.holdMs)}${opt("holdMs", 450, "보통", st.holdMs)}${opt("holdMs", 800, "길게", st.holdMs)}</div>
+      </div>
+      <div class="set-row">
+        <div><b>관리자는 한 번 탭해도 레시피 바로 보기</b><p>관리자로 로그인했을 때만 적용</p></div>
+        <div class="seg seg-2">${opt("adminTap", true, "켜기", st.adminTap)}${opt("adminTap", false, "끄기", st.adminTap)}</div>
+      </div>
+    </section>
     <div class="toolbar" style="position:static;background:none">
       <label class="search">${ICON.search}<input class="input" id="aq" type="search" placeholder="메뉴 검색"></label>
     </div>
@@ -435,6 +630,16 @@ async function viewAdmin() {
   };
   draw();
   $("#aq").addEventListener("input", (e) => draw(e.target.value));
+  $("#settings").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-set]");
+    if (!b || b.classList.contains("on")) return;
+    const k = b.dataset.set;
+    const v = k === "holdMs" ? Number(b.dataset.val) : k === "adminTap" ? b.dataset.val === "true" : b.dataset.val;
+    const next = { ...st, [k]: v };
+    $$(`[data-set="${k}"]`).forEach((x) => x.classList.toggle("on", x === b));
+    try { await store.saveSettings(next); Object.assign(st, next); settings = { ...next }; toast("설정을 저장했어요"); }
+    catch (err) { toast(err.message); $$(`[data-set="${k}"]`).forEach((x) => x.classList.toggle("on", String(x.dataset.val) === String(st[k]))); }
+  });
   const seed = async (msg) => {
     if (!confirm(msg)) return;
     try { await store.resetToSeed(); cache = null; toast("기본 메뉴를 불러왔어요"); viewAdmin(); } catch (e) { toast(e.message); }
@@ -685,6 +890,7 @@ async function route() {
   }
   viewEditor.isDirty = null;
   window.onbeforeunload = null;
+  closeSheet(true);
   lastHash = location.hash;
   const h = decodeURIComponent((location.hash || "#/").slice(1));
   // 첫 방문(로그인도, 둘러보기 선택도 안 한 상태)이면 메인 대신 로그인 화면을 먼저 보여줌
@@ -723,4 +929,5 @@ async function route() {
   });
   window.addEventListener("hashchange", route);
   route();
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
 })();

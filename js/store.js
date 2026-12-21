@@ -1,5 +1,5 @@
 // 데이터·로그인 계층. Firebase 설정이 있으면 Firebase, 없으면 브라우저 저장소(데모 모드)를 씁니다.
-import { config } from "./config.js?v=6";
+import { config } from "./config.js?v=7";
 
 const FB_VER = "10.14.1";
 const hasFirebase = !!(config.firebase && config.firebase.apiKey && config.firebase.projectId);
@@ -13,8 +13,13 @@ const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 // ───────────────────────── 데모 모드 ─────────────────────────
+// 관리자 설정 기본값
+// peek: 사진을 길게 누르면 레시피 미리보기 — all(모두) · members(로그인 회원) · admin(관리자만) · off(끄기)
+// holdMs: 길게 누르는 시간(ms), adminTap: 관리자는 사진을 한 번 눌러도 레시피를 바로 봄
+export const DEFAULT_SETTINGS = { peek: "all", holdMs: 450, adminTap: true };
+
 function demoStore() {
-  const K = { cocktails: "zg_cocktails", users: "zg_users", session: "zg_session", comments: "zg_comments" };
+  const K = { cocktails: "zg_cocktails", users: "zg_users", session: "zg_session", comments: "zg_comments", settings: "zg_settings" };
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const write = (k, v) => {
     try { localStorage.setItem(k, JSON.stringify(v)); }
@@ -81,6 +86,11 @@ function demoStore() {
       const seed = await loadSeed();
       const ids = new Set(seed.map((c) => c.id));
       write(K.cocktails, [...seed, ...read(K.cocktails, []).filter((c) => !ids.has(c.id))]);
+    },
+    async getSettings() { return { ...DEFAULT_SETTINGS, ...read(K.settings, {}) }; },
+    async saveSettings(v) {
+      if (!user?.isAdmin) throw new Error("관리자만 바꿀 수 있어요.");
+      write(K.settings, { ...DEFAULT_SETTINGS, ...v });
     },
     async toggleLike(id) {
       if (!user) throw new Error("로그인이 필요해요.");
@@ -194,6 +204,14 @@ async function firebaseStore() {
         await batch.commit();
       }
     }),
+    getSettings: wrap(async () => {
+      const d = await F.getDoc(F.doc(db, "settings", "app"));
+      return { ...DEFAULT_SETTINGS, ...(d.exists() ? d.data() : {}) };
+    }),
+    saveSettings: wrap(async (v) => {
+      const clean = Object.fromEntries(Object.keys(DEFAULT_SETTINGS).map((k) => [k, v[k] ?? DEFAULT_SETTINGS[k]]));
+      await F.setDoc(F.doc(db, "settings", "app"), clean);
+    }),
     toggleLike: wrap(async (id) => {
       if (!user) throw new Error("로그인이 필요해요.");
       const ref = F.doc(col, id);
@@ -221,7 +239,9 @@ async function firebaseStore() {
 }
 
 export async function createStore() {
-  if (hasFirebase) {
+  // 내 컴퓨터(localhost)에서 ?demo 를 붙이면 Firebase 대신 데모 저장소로 테스트
+  const forceDemo = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has("demo");
+  if (hasFirebase && !forceDemo) {
     try { return await firebaseStore(); }
     catch (e) { console.error("Firebase 초기화 실패, 데모 모드로 전환", e); }
   }
