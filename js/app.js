@@ -762,7 +762,7 @@ async function viewMembers() {
       <div class="mcard${m.disabled ? " off" : ""}">
         <span class="m-av">${esc((m.name || m.email || "?").trim().charAt(0).toUpperCase())}</span>
         <div class="m-body">
-          <div class="m-top"><b>${esc(m.name || "(이름 없음)")}</b>${m.admin ? `<span class="m-tag adm">관리자</span>` : ""}<span class="m-tag">${PROV[m.provider] || esc(m.provider)}</span>${m.disabled ? `<span class="m-tag">정지</span>` : ""}</div>
+          <div class="m-top"><b>${esc(m.name || "(이름 없음)")}</b>${m.dev ? `<span class="m-tag adm">개발자</span>` : m.admin ? `<span class="m-tag adm">관리자</span>` : ""}<span class="m-tag">${PROV[m.provider] || esc(m.provider)}</span>${m.disabled ? `<span class="m-tag">정지</span>` : ""}</div>
           <div class="m-mail">${esc(m.email)}</div>
           <dl class="m-meta">
             <div><dt>최근 접속</dt><dd>${when(seen(m))} <small>(${timeAgo(seen(m))})</small></dd></div>

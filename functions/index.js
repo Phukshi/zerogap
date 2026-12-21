@@ -163,7 +163,7 @@ exports.listMembers = onCall(async (req) => {
     return {
       uid: u.uid, email: u.email || "", name: u.displayName || "",
       provider: u.providerData[0]?.providerId || "password",
-      admin: ADMIN_EMAILS.includes(email), disabled: !!u.disabled,
+      admin: ADMIN_EMAILS.includes(email), dev: email === ADMIN_EMAILS[0], disabled: !!u.disabled,
       createdAt: ms(u.metadata.creationTime), lastSignIn: ms(u.metadata.lastSignInTime), lastSeen: ms(u.metadata.lastRefreshTime),
       orders: 0, cups: 0, lastOrder: 0, ...(agg[u.uid] || {}),
     };
