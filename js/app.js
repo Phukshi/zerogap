@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS, pushInfo } from "./store.js?v=24";
+import { createStore, DEFAULT_SETTINGS, pushInfo } from "./store.js?v=25";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -1174,7 +1174,7 @@ function bindPushCard(admin) {
     if (!b) return;
     b.disabled = true; b.textContent = "잠시만요…";
     try {
-      if (b.dataset.push === "on") { await store.enablePush(); toast("푸시 알림을 켰어요"); }
+      if (b.dataset.push === "on") { await store.enablePush((t) => { b.textContent = t; }); toast("푸시 알림을 켰어요"); }
       else { await store.disablePush(); toast("푸시 알림을 껐어요"); }
     } catch (err) { toast(err.message); }
     box.outerHTML = pushCard(admin);

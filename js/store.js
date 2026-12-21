@@ -251,14 +251,14 @@ async function firebaseStore() {
     if (sw) await new Promise((ok, bad) => sw.addEventListener("statechange", () => { if (sw.state === "activated") ok(); if (sw.state === "redundant") bad(new Error("서비스워커 설치 실패")); }));
     return reg;
   };
-  const pushSave = async () => {
-    const m = await step("준비", msg(), 15000);
-    const reg = await step("서비스워커", activeSW(), 15000);
-    const token = await step("토큰", m.getToken(messaging, { vapidKey: config.vapidKey, serviceWorkerRegistration: reg }), 25000);
+  const pushSave = async (onStep = () => {}) => {
+    onStep("2/5 준비"); const m = await step("준비", msg(), 10000);
+    onStep("3/5 서비스워커"); const reg = await step("서비스워커", activeSW(), 10000);
+    onStep("4/5 기기 등록"); const token = await step("토큰", m.getToken(messaging, { vapidKey: config.vapidKey, serviceWorkerRegistration: reg }), 15000);
     if (!token) throw new Error("알림 등록에 실패했어요. 잠시 후 다시 시도해주세요.");
     const old = localStorage.getItem("zg_push");
     if (old && old !== token) await F.deleteDoc(F.doc(db, "pushTokens", old)).catch(() => {});
-    await step("저장", F.setDoc(F.doc(db, "pushTokens", token), { uid: user.uid, admin: !!user.isAdmin, ua: navigator.userAgent.slice(0, 200), updatedAt: F.serverTimestamp() }), 15000);
+    onStep("5/5 저장"); await step("저장", F.setDoc(F.doc(db, "pushTokens", token), { uid: user.uid, admin: !!user.isAdmin, ua: navigator.userAgent.slice(0, 200), updatedAt: F.serverTimestamp() }), 10000);
     localStorage.setItem("zg_push", token);
   };
   const pushOff = async () => {
@@ -351,16 +351,17 @@ async function firebaseStore() {
 
 
     // ── 푸시 알림 ──
-    enablePush: wrap(async () => {
+    enablePush: wrap(async (onStep = () => {}) => {
       if (!user) throw new Error("로그인이 필요해요.");
       // 권한 요청은 버튼을 누른 바로 그 순간에 해야 함(아이폰)
       const noPopup = isIOS()
         ? "알림 허용 창이 뜨지 않았어요. 아이폰 설정 → 알림 → Bar-0갑 에서 알림을 켠 뒤 다시 눌러주세요."
         : "알림 허용 창이 뜨지 않았어요. 주소창 왼쪽 아이콘(🔔 또는 자물쇠) → 권한 → 알림 '허용'으로 바꾸거나, 휴대폰 설정 → 앱 → Chrome(또는 Bar-0갑) → 알림을 켠 뒤 다시 눌러주세요.";
-      const perm = await Promise.race([Notification.requestPermission(), new Promise((r) => setTimeout(() => r("stuck"), 20000))]);
+      onStep("1/5 권한 확인");
+      const perm = await Promise.race([Notification.requestPermission(), new Promise((r) => setTimeout(() => r("stuck"), 15000))]);
       if (perm === "denied") throw new Error(isIOS() ? "알림이 차단돼 있어요. 아이폰 설정 → 알림 → Bar-0갑 에서 허용해주세요." : "알림이 차단돼 있어요. 주소창 왼쪽 자물쇠 → 권한 → 알림 '허용', 또는 휴대폰 설정 → 앱 → Chrome(또는 Bar-0갑) → 알림을 켜주세요.");
       if (perm !== "granted") throw new Error(noPopup);
-      await pushSave();
+      await pushSave(onStep);
     }),
     disablePush: wrap(async () => { await pushOff(); }),
     refreshPush: async () => {
