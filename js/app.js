@@ -29,6 +29,12 @@ const ICON = {
   google: '<svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>',
 };
 
+const TAB = {
+  menu: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14l-7 9z"/><path d="M12 12v8"/><path d="M8 21h8"/></svg>',
+  admin: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  user: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+};
+
 // ───────────────────────── 유틸 ─────────────────────────
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -78,43 +84,100 @@ function renderNav() {
       : `<button class="btn btn-primary btn-sm" id="loginBtn">로그인</button>`}
   `;
   $("#loginBtn")?.addEventListener("click", () => openAuth());
-  $("#logoutBtn")?.addEventListener("click", async () => { await store.signOut(); toast("로그아웃했어요"); });
+  // 휴대폰 하단 탭바
+  const tab = (href, on, icon, label, id = "") => `<a href="${href}" ${id ? `id="${id}"` : ""} class="${on ? "on" : ""}">${icon}<span>${label}</span></a>`;
+  const isMenu = route === "#/" || route.startsWith("#/c/");
+  $("#tabbar").innerHTML = [
+    tab("#/", isMenu, TAB.menu, "메뉴"),
+    tab("#/", false, ICON.search, "검색", "tabSearch"),
+    u?.isAdmin ? tab("#/admin", route.startsWith("#/admin"), TAB.admin, "관리자") : "",
+    u ? tab("#/", false, `<span class="avatar">${initial(u.name)}</span>`, "로그아웃", "tabLogout") : tab("#/login", false, TAB.user, "로그인", "tabLogin"),
+  ].join("");
+  $("#tabSearch").addEventListener("click", (e) => {
+    e.preventDefault();
+    const go = () => { const q = $("#q"); if (q) { q.scrollIntoView({ block: "center" }); q.focus({ preventScroll: true }); } };
+    if ((location.hash || "#/") === "#/") go(); else { location.hash = "#/"; setTimeout(go, 400); }
+  });
+  $("#tabLogin")?.addEventListener("click", (e) => { e.preventDefault(); openAuth(); });
+  $("#tabLogout")?.addEventListener("click", async (e) => {
+    e.preventDefault();
+    if (!confirm(`${u.name}님, 로그아웃할까요?`)) return;
+    setGuest(true); await store.signOut(); toast("로그아웃했어요");
+  });
+  $("#logoutBtn")?.addEventListener("click", async () => { setGuest(true); await store.signOut(); toast("로그아웃했어요"); });
 }
 
-// ───────────────────────── 로그인/회원가입 ─────────────────────────
+// ───────────────────────── 로그인 첫 화면 ─────────────────────────
+// 로그인 페이지(#/login)가 첫 화면. "로그인 없이 둘러보기"를 고르면 그 브라우저에서는 다음부터 바로 메뉴로 들어가요.
+const GUEST_KEY = "zg_guest";
+const NEXT_KEY = "zg_next";
+const isGuest = () => { try { return localStorage.getItem(GUEST_KEY) === "1"; } catch { return false; } };
+const setGuest = (on) => { try { on ? localStorage.setItem(GUEST_KEY, "1") : localStorage.removeItem(GUEST_KEY); } catch {} };
+const takeNext = () => {
+  let n = "#/";
+  try { n = sessionStorage.getItem(NEXT_KEY) || "#/"; sessionStorage.removeItem(NEXT_KEY); } catch {}
+  return n.startsWith("#/login") ? "#/" : n;
+};
+
+// 로그인이 필요한 동작(좋아요·댓글 등)에서 호출: 지금 화면을 기억해두고 로그인 페이지로 이동
 function openAuth(mode = "login") {
-  const dlg = $("#authDialog");
+  try { sessionStorage.setItem(NEXT_KEY, location.hash || "#/"); } catch {}
+  location.hash = mode === "signup" ? "#/signup" : "#/login";
+}
+
+async function viewLogin(mode = "login") {
+  if (store.user) { location.replace(takeNext()); return; }
+  document.body.classList.add("gate");
+  const all = await getAll().catch(() => []);
+  const pics = ["m076", "m028", "m086", "m001", "m062"].map((id) => all.find((c) => c.id === id)).filter(Boolean);
   const isDemo = store.mode === "demo";
   const draw = () => {
-    dlg.innerHTML = `
-      <form class="auth" method="dialog" novalidate>
-        <div class="auth-head">
-          <h2>${mode === "login" ? "다시 만나 반가워요" : "0갑에 오신 걸 환영해요"}<br><em>${mode === "login" ? "welcome back" : "join zero gap"}</em></h2>
-          <button type="button" class="icon-btn" data-close aria-label="닫기">${ICON.x}</button>
+    setView(`
+      <section class="gate-wrap">
+        <div class="gate-art" aria-hidden="true">
+          <div class="gate-stack">${pics.map((c, i) => `<img src="${esc(c.image)}" alt="" style="--k:${i}">`).join("")}</div>
+          <div class="gate-brand">
+            <span class="gate-eyebrow">Cocktail Bar · Menu & Recipe</span>
+            <div class="gate-logo" aria-label="Bar-0갑"><span class="zero-wrap"><span class="bar">Bar</span><span class="zero">0</span></span>갑</div>
+            <p>한 잔과 나 사이, 거리 0.</p>
+          </div>
         </div>
-        <div class="seg" role="tablist">
-          <button type="button" class="${mode === "login" ? "on" : ""}" data-mode="login">로그인</button>
-          <button type="button" class="${mode === "signup" ? "on" : ""}" data-mode="signup">회원가입</button>
-        </div>
-        ${mode === "signup" ? `<label class="field"><span>닉네임</span><input class="input" name="name" maxlength="20" required autocomplete="nickname" placeholder="댓글에 표시될 이름"></label>` : ""}
-        <label class="field"><span>이메일</span><input class="input" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
-        <label class="field"><span>비밀번호</span><input class="input" name="pw" type="password" required minlength="6" autocomplete="${mode === "login" ? "current-password" : "new-password"}" placeholder="6자 이상"></label>
-        <p class="form-err" id="authErr"></p>
-        <button class="btn btn-primary" type="submit">${mode === "login" ? "로그인" : "가입하고 시작하기"}</button>
-        ${isDemo
-          ? `<p class="hint">지금은 <b>데모 모드</b>예요. 계정은 이 브라우저에만 저장돼요.<br>데모 관리자: <code>admin@zerogap.demo</code> / <code>zerogap1234</code></p>`
-          : `<div class="or">또는</div><button type="button" class="btn" id="googleBtn">${ICON.google} Google로 계속하기</button>`}
-      </form>`;
-    $$("[data-mode]", dlg).forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; draw(); }));
-    $("[data-close]", dlg).addEventListener("click", () => dlg.close());
-    $("#googleBtn", dlg)?.addEventListener("click", async () => {
-      try { await store.signInGoogle(); dlg.close(); toast("환영해요!"); } catch (e) { $("#authErr", dlg).textContent = e.message; }
+
+        <form class="auth gate-card" novalidate>
+          <div class="auth-head">
+            <h2>${mode === "login" ? "어서 오세요" : "Bar-0갑 회원가입"}<br><em>${mode === "login" ? "welcome to Bar-0갑" : "join zero gap"}</em></h2>
+          </div>
+          <div class="seg" role="tablist">
+            <button type="button" class="${mode === "login" ? "on" : ""}" data-mode="login">로그인</button>
+            <button type="button" class="${mode === "signup" ? "on" : ""}" data-mode="signup">회원가입</button>
+          </div>
+          ${mode === "signup" ? `<label class="field"><span>닉네임</span><input class="input" name="name" maxlength="20" required autocomplete="nickname" placeholder="댓글에 표시될 이름"></label>` : ""}
+          <label class="field"><span>이메일</span><input class="input" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
+          <label class="field"><span>비밀번호</span><input class="input" name="pw" type="password" required minlength="6" autocomplete="${mode === "login" ? "current-password" : "new-password"}" placeholder="6자 이상"></label>
+          <p class="form-err" id="authErr"></p>
+          <button class="btn btn-primary" type="submit">${mode === "login" ? "로그인" : "가입하고 시작하기"}</button>
+          ${isDemo ? "" : `<button type="button" class="btn" id="googleBtn">${ICON.google} Google로 계속하기</button>`}
+          <div class="or">또는</div>
+          <a class="btn guest-btn" href="#/" id="guestBtn">로그인 없이 둘러보기 →</a>
+          <p class="hint">둘러보기로도 메뉴와 레시피를 모두 볼 수 있어요. 좋아요와 한 줄 후기는 로그인 후 남길 수 있어요.
+          ${isDemo ? `<br><br>지금은 <b>데모 모드</b>예요. 데모 관리자: <code>admin@zerogap.demo</code> / <code>zerogap1234</code>` : ""}</p>
+        </form>
+      </section>`);
+    $$("[data-mode]").forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; history.replaceState(null, "", mode === "signup" ? "#/signup" : "#/login"); draw(); }));
+    $("#guestBtn").addEventListener("click", (e) => { e.preventDefault(); setGuest(true); location.hash = takeNext(); });
+    const done = () => {
+      toast(`${store.user?.name || ""}님, 환영해요!`);
+      // 로그인 상태 변화로 이미 원래 화면으로 돌아갔으면 그대로 두기
+      if (/^#\/(login|signup)/.test(location.hash)) location.replace(takeNext());
+    };
+    $("#googleBtn")?.addEventListener("click", async () => {
+      try { await store.signInGoogle(); done(); } catch (e) { $("#authErr").textContent = e.message; }
     });
-    $("form", dlg).addEventListener("submit", async (ev) => {
+    $("form.gate-card").addEventListener("submit", async (ev) => {
       ev.preventDefault();
       const f = new FormData(ev.target);
-      const err = $("#authErr", dlg);
-      const btn = $("button[type=submit]", dlg);
+      const err = $("#authErr");
+      const btn = $("button[type=submit]", ev.target);
       err.textContent = "";
       const email = (f.get("email") || "").trim();
       const pw = f.get("pw") || "";
@@ -124,17 +187,13 @@ function openAuth(mode = "login") {
       try {
         if (mode === "login") await store.signIn(email, pw);
         else await store.signUp(f.get("name"), email, pw);
-        dlg.close();
-        toast(`${store.user?.name || ""}님, 환영해요!`);
-      } catch (e) { err.textContent = e.message; }
-      finally { btn.disabled = false; }
+        done();
+      } catch (e) { err.textContent = e.message; btn.disabled = false; }
     });
-    setTimeout(() => $("input", dlg)?.focus(), 50);
   };
   draw();
-  dlg.showModal();
+  window.scrollTo({ top: 0 });
 }
-$("#authDialog").addEventListener("click", (e) => { if (e.target.id === "authDialog") e.target.close(); });
 
 // ───────────────────────── 공용 렌더: 레시피 패널 ─────────────────────────
 function recipeHTML(c) {
@@ -176,7 +235,7 @@ async function viewHome() {
     <section class="hero">
       <div class="hero-copy">
       <span class="hero-eyebrow">Cocktail Menu · ${new Date().getFullYear()}</span>
-      <h1 class="hero-title"><span class="zero">0</span><span>갑</span><span class="en">zero gap</span></h1>
+      <h1 class="hero-title" aria-label="Bar-0갑"><span class="zero-wrap"><span class="bar">Bar</span><span class="zero">0</span></span><span>갑</span><span class="en">zero gap</span></h1>
       <p class="hero-sub">한 잔과 나 사이, <b>거리 0</b>. 오늘 기분에 딱 맞는 한 잔을 골라보세요. 사진을 누르면 레시피가 열려요.</p>
       <div class="hero-stats">
         <span class="stat"><b>${all.length}</b>가지 칵테일</span>
@@ -190,7 +249,7 @@ async function viewHome() {
     </section>
     <div class="marquee" aria-hidden="true"><div class="marquee-track">${[...names, ...names].map((n) => `<span>${esc(n)}</span>`).join("")}</div></div>
     <div class="toolbar">
-      <label class="search">${ICON.search}<input class="input" id="q" type="search" placeholder="칵테일 이름이나 재료로 찾기 — 예: 진토닉, 깔루아" value="${esc(filter.q)}" aria-label="검색"></label>
+      <label class="search">${ICON.search}<input class="input" id="q" type="search" placeholder="이름·재료로 찾기 (예: 진토닉, 깔루아)" value="${esc(filter.q)}" aria-label="검색"></label>
       <div class="chips" id="chips">
         ${["전체", ...CATEGORIES].map((c) => `<button class="chip ${filter.cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span class="n">${c === "전체" ? all.length : counts[c]}</span></button>`).join("")}
       </div>
@@ -275,7 +334,7 @@ async function viewDetail(id) {
   $("#shareBtn").addEventListener("click", async () => {
     const url = location.href;
     try {
-      if (navigator.share) await navigator.share({ title: `${c.name} · 0갑`, url });
+      if (navigator.share) await navigator.share({ title: `${c.name} · Bar-0갑`, url });
       else { await navigator.clipboard.writeText(url); toast("링크를 복사했어요"); }
     } catch {}
   });
@@ -628,10 +687,15 @@ async function route() {
   window.onbeforeunload = null;
   lastHash = location.hash;
   const h = decodeURIComponent((location.hash || "#/").slice(1));
+  // 첫 방문(로그인도, 둘러보기 선택도 안 한 상태)이면 메인 대신 로그인 화면을 먼저 보여줌
+  if ((h === "/" || h === "") && !store.user && !isGuest()) { history.replaceState(null, "", "#/login"); return route(); }
+  document.body.classList.remove("gate");
+  document.body.classList.toggle("editing", h.startsWith("/admin/"));
   renderNav();
   try {
     let m;
-    if ((m = h.match(/^\/c\/(.+)$/))) await viewDetail(m[1]);
+    if (h === "/login" || h === "/signup") await viewLogin(h === "/signup" ? "signup" : "login");
+    else if ((m = h.match(/^\/c\/(.+)$/))) await viewDetail(m[1]);
     else if (h === "/admin") await viewAdmin();
     else if (h === "/admin/new") await viewEditor(null);
     else if ((m = h.match(/^\/admin\/edit\/(.+)$/))) await viewEditor(m[1]);
@@ -644,13 +708,13 @@ async function route() {
 }
 
 (async function boot() {
-  setView(`<div class="empty" style="border:0">0갑 여는 중…</div>`);
+  setView(`<div class="empty" style="border:0">Bar-0갑 여는 중…</div>`);
   store = await createStore();
   await store.init();
   if (store.mode === "demo") {
     const b = $("#demoBanner");
     b.hidden = false;
-    b.innerHTML = "데모 모드 — 로그인·좋아요·댓글이 이 브라우저에만 저장돼요. 모두가 공유하려면 README의 Firebase 연결 안내를 따라주세요.";
+    b.innerHTML = "데모 모드 · 좋아요·댓글이 이 기기에만 저장돼요";
   }
   let first = true;
   store.onAuth(() => {

@@ -1,4 +1,4 @@
-# 0갑 · ZERO GAP
+# Bar-0갑 · ZERO GAP
 
 칵테일 메뉴 & 레시피 웹사이트. GitHub Pages로 무료 호스팅되고, 로그인·좋아요·댓글·관리자 메뉴 편집은 Firebase(무료 Spark 요금제)로 동작합니다.
 
