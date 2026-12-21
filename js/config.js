@@ -7,14 +7,14 @@
 // ─────────────────────────────────────────────────────────────
 export const config = {
   firebase: {
-    apiKey: "",
-    authDomain: "",
-    projectId: "",
-    storageBucket: "",
-    messagingSenderId: "",
-    appId: "",
+    apiKey: "AIzaSyCf54KpIEA3WRVzAGU3uH9qcEwTSDo1sA0",
+    authDomain: "bar-0gap.firebaseapp.com",
+    projectId: "bar-0gap",
+    storageBucket: "bar-0gap.firebasestorage.app",
+    messagingSenderId: "990856424677",
+    appId: "1:990856424677:web:48eddbbe5fa31e7824780c",
   },
   adminEmails: [
-    // "your-admin@gmail.com",
+    "xtiansae@gmail.com",
   ],
 };

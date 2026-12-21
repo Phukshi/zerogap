@@ -1,5 +1,5 @@
 // 데이터·로그인 계층. Firebase 설정이 있으면 Firebase, 없으면 브라우저 저장소(데모 모드)를 씁니다.
-import { config } from "./config.js";
+import { config } from "./config.js?v=6";
 
 const FB_VER = "10.14.1";
 const hasFirebase = !!(config.firebase && config.firebase.apiKey && config.firebase.projectId);
@@ -213,7 +213,7 @@ async function firebaseStore() {
     addComment: wrap(async (id, text) => {
       if (!user) throw new Error("로그인이 필요해요.");
       await F.addDoc(F.collection(db, "cocktails", id, "comments"), {
-        uid: user.uid, name: user.name, text, createdAt: F.serverTimestamp(),
+        uid: user.uid, name: (user.name || "손님").slice(0, 40), text, createdAt: F.serverTimestamp(),
       });
     }),
     removeComment: wrap(async (id, cid) => { await F.deleteDoc(F.doc(db, "cocktails", id, "comments", cid)); }),
