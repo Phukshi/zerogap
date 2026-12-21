@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS, pushInfo } from "./store.js?v=28";
+import { createStore, DEFAULT_SETTINGS, pushInfo, TOP_DAYS } from "./store.js?v=30";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -439,20 +439,30 @@ function recipeHTML(c) {
 
 // ───────────────────────── 홈 ─────────────────────────
 async function viewHome() {
-  const [all, st] = await Promise.all([getAll(), getSettings()]);
+  const [all, st, sold] = await Promise.all([getAll(), getSettings(), store.orderStats?.() || {}]);
   const peekOn = canPeek(st);
   const CATS = listOf("category", all);
   const counts = Object.fromEntries(CATS.map((c) => [c, all.filter((x) => x.category === c).length]));
   const totalLikes = all.reduce((a, c) => a + (c.likes?.length || 0), 0);
   const names = all.slice(0, 30).map((c) => c.nameEn || c.name);
-  // TOP 10: 좋아요 많은 순 → 모자란 자리는 기본 대표 메뉴 → 그래도 모자라면 메뉴 순서대로
-  const liked = all.filter((c) => c.likes?.length).sort((a, b) => b.likes.length - a.likes.length || (a.order || 0) - (b.order || 0));
-  const FAV = ["m076", "m028", "m086"]; // 좋아요가 없을 때 1~3위 (에스프레소 마티니, 네그로니, 코스모폴리탄)
-  const top = [];
-  for (const c of [...liked, ...FAV.map((f) => all.find((x) => x.id === f)), ...all]) {
-    if (top.length === 10) break;
-    if (c && !top.includes(c)) top.push(c);
-  }
+  // TOP 10 두 가지: 주문 많은 순(기본) · 좋아요 많은 순
+  //  모자란 자리는 기본 대표 메뉴 → 그래도 모자라면 메뉴 순서대로
+  const FAV = ["m076", "m028", "m086"]; // 기록이 없을 때 1~3위 (에스프레소 마티니, 네그로니, 코스모폴리탄)
+  const fill = (ranked) => {
+    const top = [];
+    for (const c of [...ranked, ...FAV.map((f) => all.find((x) => x.id === f)), ...all]) {
+      if (top.length === 10) break;
+      if (c && !top.includes(c)) top.push(c);
+    }
+    return top;
+  };
+  const byOrder = (a, b) => (a.order || 0) - (b.order || 0);
+  const liked = all.filter((c) => c.likes?.length).sort((a, b) => b.likes.length - a.likes.length || byOrder(a, b));
+  const ordered = all.filter((c) => sold[c.id] > 0).sort((a, b) => sold[b.id] - sold[a.id] || byOrder(a, b));
+  const TOPS = {
+    order: { list: fill(ordered), note: ordered.length ? `최근 ${TOP_DAYS}일 주문 많은 순` : "추천 메뉴 · 주문이 쌓이면 순위가 바뀌어요" },
+    like: { list: fill(liked), note: liked.length ? "좋아요 많은 순" : "추천 메뉴 · 좋아요가 쌓이면 순위가 바뀌어요" },
+  };
   const me = store.user?.uid;
   setView(`
     <section class="hero">
@@ -466,18 +476,7 @@ async function viewHome() {
         <span class="stat"><b>${totalLikes}</b>개의 좋아요</span>
       </div>
       </div>
-      <div class="top10" aria-label="인기 TOP 10">
-        <div class="t10-head"><b>TOP <span>10</span></b><small>${liked.length ? "좋아요 많은 순" : "추천 메뉴 · 좋아요가 쌓이면 순위가 바뀌어요"}</small></div>
-        <div class="t10-track" id="t10">
-          ${top.map((c, i) => `
-            <a class="t10-card" href="#/c/${encodeURIComponent(c.id)}" data-id="${esc(c.id)}" draggable="false">
-              <img src="${esc(c.image || "")}" alt="${esc(c.name)}" draggable="false" ${i > 2 ? 'loading="lazy"' : ""}>${titleOverlay(c)}
-              <span class="t10-rank">${i + 1}</span>
-              <span class="t10-info"><b>${esc(c.name)}</b><span class="t10-like ${me && c.likes?.includes(me) ? "on" : ""}">${ICON.heartSm}${c.likes?.length || 0}</span></span>
-            </a>`).join("")}
-        </div>
-        <div class="t10-dots" id="t10dots">${top.map((_, i) => `<button type="button" aria-label="${i + 1}위" data-i="${i}"></button>`).join("")}</div>
-      </div>
+      <div class="top10" id="top10" aria-label="인기 TOP 10"></div>
     </section>
     <div class="marquee" aria-hidden="true"><div class="marquee-track">${[...names, ...names].map((n) => `<span>${esc(n)}</span>`).join("")}</div></div>
     <div class="toolbar">
@@ -533,7 +532,35 @@ async function viewHome() {
   });
   grid.addEventListener("keydown", (e) => { const lk = e.target.closest("[data-like]"); if (lk && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); likeFromCard(lk); } });
   if (peekOn) onLongPress(grid, ".card", st.holdMs || 450, (card) => peekRecipe(byId(card.dataset.id)));
-  setupTop10(byId, st, peekOn);
+  const drawTop10 = (tab) => {
+    const { list, note } = TOPS[tab];
+    $("#top10").innerHTML = `
+      <div class="t10-head">
+        <b>TOP <span>10</span></b>
+        <div class="t10-tabs" role="tablist">
+          <button type="button" role="tab" data-t10="order" aria-selected="${tab === "order"}" class="${tab === "order" ? "on" : ""}">주문 많은 순</button>
+          <button type="button" role="tab" data-t10="like" aria-selected="${tab === "like"}" class="${tab === "like" ? "on" : ""}">좋아요 많은 순</button>
+        </div>
+      </div>
+      <small class="t10-note">${note}</small>
+      <div class="t10-track" id="t10">
+        ${list.map((c, i) => `
+          <a class="t10-card" href="#/c/${encodeURIComponent(c.id)}" data-id="${esc(c.id)}" draggable="false">
+            <img src="${esc(c.image || "")}" alt="${esc(c.name)}" draggable="false" ${i > 2 ? 'loading="lazy"' : ""}>${titleOverlay(c)}
+            <span class="t10-rank">${i + 1}</span>
+            <span class="t10-info"><b>${esc(c.name)}</b>${tab === "order" && sold[c.id] > 0
+              ? `<span class="t10-cnt">${sold[c.id]}잔</span>`
+              : `<span class="t10-like ${me && c.likes?.includes(me) ? "on" : ""}">${ICON.heartSm}${c.likes?.length || 0}</span>`}</span>
+          </a>`).join("")}
+      </div>
+      <div class="t10-dots" id="t10dots">${list.map((_, i) => `<button type="button" aria-label="${i + 1}위" data-i="${i}"></button>`).join("")}</div>`;
+    setupTop10(byId, st, peekOn);
+  };
+  drawTop10("order");
+  $("#top10").addEventListener("click", (e) => {
+    const t = e.target.closest("[data-t10]");
+    if (t && !t.classList.contains("on")) drawTop10(t.dataset.t10);
+  });
   $("#q").addEventListener("input", (e) => { filter.q = e.target.value; drawGrid(); });
   $$("#chips .chip").forEach((b) => b.addEventListener("click", () => {
     filter.cat = b.dataset.cat;

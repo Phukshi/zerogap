@@ -856,3 +856,11 @@ body.intro-on { overflow: hidden; }
 .push-card { flex-wrap: wrap; }
 .push-card .pc-txt { flex: 1 1 180px; }
 .push-card .btn + .btn { margin-left: -4px; }
+
+/* v30: TOP 10 탭 (주문 많은 순 · 좋아요 많은 순) */
+.t10-head { align-items: center; justify-content: space-between; flex-wrap: wrap; row-gap: 6px; }
+.t10-tabs { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.1); }
+.t10-tabs button { appearance: none; border: 0; background: none; color: var(--dim); font: inherit; font-size: 12px; font-weight: 700; padding: 6px 11px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.t10-tabs button.on { background: var(--grad); color: #fff; box-shadow: 0 4px 14px rgba(255,80,140,.28); }
+.t10-note { display: block; padding: 0 4px; margin-top: -4px; font-size: 12px; color: var(--dim); }
+.t10-cnt { flex: none; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; color: #fff; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }

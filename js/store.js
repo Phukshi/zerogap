@@ -28,6 +28,20 @@ export function pushInfo(mode) {
   return { ok: true, on };
 }
 
+// TOP 10 '주문 많은 순': 최근 며칠 동안의 메뉴별 잔 수 (한국 날짜 기준)
+export const TOP_DAYS = 30;
+const dayKey = (ms) => "d" + new Date(ms + 9 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, "");
+function sumRecent(daily) {
+  const from = dayKey(Date.now() - (TOP_DAYS - 1) * 86400 * 1000);
+  const out = {};
+  for (const [k, m] of Object.entries(daily || {})) {
+    if (!/^d\d{8}$/.test(k) || k < from || !m) continue;
+    for (const [id, n] of Object.entries(m)) out[id] = (out[id] || 0) + (Number(n) || 0);
+  }
+  for (const id of Object.keys(out)) if (out[id] <= 0) delete out[id];
+  return out;
+}
+
 export const ORDER_STATUS = ["new", "making", "done", "canceled"];
 // 주문 내용 정리 (화면에서 받은 값을 저장 형식으로)
 const cleanOrder = (o, user) => ({
@@ -73,6 +87,15 @@ function demoStore() {
     async enablePush() { throw new Error("데모 모드에서는 푸시 알림을 쓸 수 없어요."); },
     async disablePush() {},
     async testPush() { return { tokens: 0 }; },
+    async orderStats() {
+      const daily = {};
+      for (const o of read(K.orders, [])) {
+        if (o.status === "canceled") continue;
+        const k = dayKey(o.createdAt || Date.now());
+        (daily[k] ||= {})[o.cocktailId] = (daily[k][o.cocktailId] || 0) + o.qty;
+      }
+      return sumRecent(daily);
+    },
     async refreshPush() {},
     async init() {
       if (!read(K.cocktails, null)) write(K.cocktails, await loadSeed());
@@ -366,6 +389,10 @@ async function firebaseStore() {
       await pushSave(onStep);
     }),
     disablePush: wrap(async () => { await pushOff(); }),
+    orderStats: async () => {
+      try { const d = await F.getDoc(F.doc(db, "stats", "orders")); return sumRecent(d.exists() ? d.data() : {}); }
+      catch (e) { console.warn("주문 집계를 못 읽었어요", e); return {}; }
+    },
     testPush: wrap(async () => {
       const Fn = await import(`${base}/firebase-functions.js`);
       const r = await Fn.httpsCallable(Fn.getFunctions(app, "asia-northeast3"), "testPush", { timeout: 30000 })();

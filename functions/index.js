@@ -4,7 +4,7 @@
 //  - 손님이 직접 취소하면 → 관리자 기기에 "주문 취소" 푸시
 // 기기 토큰은 앱이 Firestore pushTokens/{token} 에 저장해요.
 const { initializeApp } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
+const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
 const { getAuth } = require("firebase-admin/auth");
 const { setGlobalOptions } = require("firebase-functions/v2");
@@ -65,9 +65,27 @@ async function send(tokens, data) {
   await Promise.all(dead.map((t) => db.collection("pushTokens").doc(t).delete().catch(() => {})));
 }
 
+// ── 메뉴판 'TOP 10 주문 많은 순'용 집계: stats/orders 문서에 날짜별·메뉴별 잔 수 ──
+// { d20261221: { m028: 3, m076: 1 }, ... }  (한국 날짜 기준, 40일 지난 날은 지움)
+const KEEP_DAYS = 40;
+const dayKey = (ms) => "d" + new Date(ms + 9 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, "");
+const statsRef = () => db.collection("stats").doc("orders");
+async function tally(o, sign) {
+  if (!o?.cocktailId || !o.qty) return;
+  const ms = o.createdAt?.toMillis?.() || Date.now();
+  await statsRef().set({ [dayKey(ms)]: { [o.cocktailId]: FieldValue.increment(sign * o.qty) } }, { merge: true });
+}
+async function pruneStats() {
+  const snap = await statsRef().get();
+  const oldest = dayKey(Date.now() - KEEP_DAYS * 86400 * 1000);
+  const del = Object.keys(snap.data() || {}).filter((k) => /^d\d{8}$/.test(k) && k < oldest);
+  if (del.length) await statsRef().update(Object.fromEntries(del.map((k) => [k, FieldValue.delete()])));
+}
+
 exports.notifyNewOrder = onDocumentCreated("orders/{oid}", async (event) => {
   const o = event.data?.data();
   if (!o) return;
+  try { await tally(o, 1); await pruneStats(); } catch (e) { logger.error("집계 실패", e); }
   await send(await adminTokens(), {
     title: "🍸 새 주문",
     body: `${o.cocktailName} ${o.qty}잔${tableText(o)} · ${o.name || "손님"}`,
@@ -88,6 +106,11 @@ exports.notifyOrderStatus = onDocumentUpdatedWithAuthContext("orders/{oid}", asy
   const after = event.data?.after.data();
   if (!before || !after || before.status === after.status) return;
   const oid = event.params.oid;
+  // 취소되면 집계에서 빼고, 취소를 되돌리면 다시 더함
+  try {
+    if (after.status === "canceled") await tally(after, -1);
+    else if (before.status === "canceled") await tally(after, 1);
+  } catch (e) { logger.error("집계 실패", e); }
   const byCustomer = event.authType === "app_user" && event.authId === after.uid;
 
   if (byCustomer && after.status === "canceled") {

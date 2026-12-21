@@ -63,6 +63,12 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // 메뉴판 TOP 10 '주문 많은 순' 집계: 누구나 읽기, 쓰기는 서버(Cloud Functions)만
+    match /stats/{doc} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     // 푸시 알림 받을 기기(토큰): 로그인한 사람이 자기 기기만 등록·삭제
     //  - admin: true 는 관리자만 넣을 수 있음 (새 주문 알림 받는 기기)
     //  - 읽기는 서버(Cloud Functions)만
