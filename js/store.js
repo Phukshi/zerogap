@@ -12,6 +12,20 @@ async function loadSeed() {
 const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
+// 주문 상태: new(접수됨) → making(만드는 중) → done(완료) / canceled(취소)
+export const ORDER_STATUS = ["new", "making", "done", "canceled"];
+// 주문 내용 정리 (화면에서 받은 값을 저장 형식으로)
+const cleanOrder = (o, user) => ({
+  uid: user.uid,
+  name: String(user.name || "손님").slice(0, 40),
+  cocktailId: String(o.cocktailId).slice(0, 60),
+  cocktailName: String(o.cocktailName || "").slice(0, 60),
+  qty: Math.max(1, Math.min(20, Math.round(Number(o.qty) || 1))),
+  table: String(o.table || "").trim().slice(0, 10),
+  memo: String(o.memo || "").replace(/\s+/g, " ").trim().slice(0, 60),
+  status: "new",
+});
+
 // ───────────────────────── 데모 모드 ─────────────────────────
 // 관리자 설정 기본값
 // peek: 사진을 길게 누르면 레시피 미리보기 — all(모두) · members(로그인 회원) · admin(관리자만) · off(끄기)
@@ -20,7 +34,11 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 export const DEFAULT_SETTINGS = { peek: "all", holdMs: 450, adminTap: true, lists: null };
 
 function demoStore() {
-  const K = { cocktails: "zg_cocktails", users: "zg_users", session: "zg_session", comments: "zg_comments", settings: "zg_settings" };
+  const K = { cocktails: "zg_cocktails", users: "zg_users", session: "zg_session", comments: "zg_comments", settings: "zg_settings", orders: "zg_orders" };
+  // 주문 변경 알림 (같은 탭 + 다른 탭)
+  const orderSubs = new Set();
+  const fireOrders = () => orderSubs.forEach((f) => f());
+  addEventListener("storage", (e) => { if (e.key === K.orders) fireOrders(); });
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
   const write = (k, v) => {
     try { localStorage.setItem(k, JSON.stringify(v)); }
@@ -117,6 +135,35 @@ function demoStore() {
       all[id] = (all[id] || []).filter((c) => !(c.id === cid && (user?.isAdmin || c.uid === user?.uid)));
       write(K.comments, all);
     },
+
+    // ── 주문 ──
+    async placeOrder(o) {
+      if (!user) throw new Error("로그인이 필요해요.");
+      const all = read(K.orders, []);
+      const now = Date.now();
+      const doc = { id: "o" + uid(), ...cleanOrder(o, user), createdAt: now, updatedAt: now };
+      all.push(doc); write(K.orders, all); fireOrders();
+      return doc.id;
+    },
+    watchMyOrders(cb) {
+      const run = () => cb(read(K.orders, []).filter((x) => x.uid === user?.uid).sort((a, b) => b.createdAt - a.createdAt));
+      orderSubs.add(run); run();
+      return () => orderSubs.delete(run);
+    },
+    watchOrdersSince(since, cb) {
+      const run = () => cb(read(K.orders, []).filter((x) => x.createdAt >= since).sort((a, b) => b.createdAt - a.createdAt));
+      orderSubs.add(run); run();
+      return () => orderSubs.delete(run);
+    },
+    async setOrderStatus(id, status) {
+      const all = read(K.orders, []);
+      const o = all.find((x) => x.id === id);
+      if (!o) throw new Error("주문을 찾을 수 없어요.");
+      const mine = o.uid === user?.uid && o.status === "new" && status === "canceled";
+      if (!user?.isAdmin && !mine) throw new Error("권한이 없어요.");
+      o.status = status; o.updatedAt = Date.now();
+      write(K.orders, all); fireOrders();
+    },
   };
 }
 
@@ -159,6 +206,10 @@ async function firebaseStore() {
       "permission-denied": "권한이 없어요.",
     };
     return new Error(m[e.code] || e.message);
+  };
+  const orderOf = (d) => {
+    const v = d.data({ serverTimestamps: "estimate" });
+    return { id: d.id, ...v, createdAt: v.createdAt?.toMillis?.() || Date.now(), updatedAt: v.updatedAt?.toMillis?.() || Date.now() };
   };
   const wrap = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { throw errMsg(e); } };
 
@@ -240,6 +291,25 @@ async function firebaseStore() {
       });
     }),
     removeComment: wrap(async (id, cid) => { await F.deleteDoc(F.doc(db, "cocktails", id, "comments", cid)); }),
+
+    // ── 주문 ── (실시간: 새 주문·상태 변경이 바로 화면에 반영)
+    placeOrder: wrap(async (o) => {
+      if (!user) throw new Error("로그인이 필요해요.");
+      const ref = await F.addDoc(F.collection(db, "orders"), { ...cleanOrder(o, user), createdAt: F.serverTimestamp(), updatedAt: F.serverTimestamp() });
+      return ref.id;
+    }),
+    watchMyOrders(cb, onErr) {
+      if (!user) { cb([]); return () => {}; }
+      const q = F.query(F.collection(db, "orders"), F.where("uid", "==", user.uid), F.limit(100));
+      return F.onSnapshot(q, (snap) => cb(snap.docs.map(orderOf).sort((a, b) => b.createdAt - a.createdAt)), (e) => onErr?.(errMsg(e)));
+    },
+    watchOrdersSince(since, cb, onErr) {
+      const q = F.query(F.collection(db, "orders"), F.where("createdAt", ">=", F.Timestamp.fromMillis(since)), F.orderBy("createdAt", "desc"), F.limit(300));
+      return F.onSnapshot(q, (snap) => cb(snap.docs.map(orderOf)), (e) => onErr?.(errMsg(e)));
+    },
+    setOrderStatus: wrap(async (id, status) => {
+      await F.updateDoc(F.doc(db, "orders", id), { status, updatedAt: F.serverTimestamp() });
+    }),
   };
 }
 

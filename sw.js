@@ -1,5 +1,5 @@
 // Bar-0갑 서비스워커: 앱 설치(PWA)와 빠른 재방문용 캐시
-const CACHE = "bar0gap-v1";
+const CACHE = "bar0gap-v2";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./data/menu.json"];
 
 self.addEventListener("install", (e) => {
@@ -26,4 +26,15 @@ self.addEventListener("fetch", (e) => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
     return res;
   }).catch(() => caches.match(req).then((hit) => hit || caches.match("./index.html"))));
+});
+
+// 주문 알림을 누르면 앱(이미 열려 있으면 그 창)으로
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || "./", self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => {
+    const c = cs.find((x) => x.url.startsWith(self.registration.scope));
+    if (c) { c.navigate?.(url); return c.focus(); }
+    return self.clients.openWindow(url);
+  }));
 });

@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS } from "./store.js?v=11";
+import { createStore, DEFAULT_SETTINGS } from "./store.js?v=21";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -32,6 +32,8 @@ const ICON = {
 };
 
 const TAB = {
+  receipt: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>',
+  bell: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>',
   menu: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14l-7 9z"/><path d="M12 12v8"/><path d="M8 21h8"/></svg>',
   admin: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
   user: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
@@ -46,6 +48,7 @@ const app = $("#app");
 let store;
 let cache = null; // 칵테일 목록 캐시
 let filter = { cat: "전체", q: "" };
+let viewCleanup = null; // 화면을 떠날 때 실시간 구독 등을 정리
 
 function toast(msg) {
   const t = $("#toast");
@@ -210,10 +213,11 @@ function peekRecipe(c) {
         <div class="recipe">${recipeHTML(c)}</div>
       </div>
       <div class="peek-actions">
-        <a class="btn btn-primary" href="#/c/${encodeURIComponent(c.id)}" data-close>자세히 · 후기 보기</a>
+        ${canOrder(u) ? `<button class="btn btn-primary" type="button" id="peekOrder">주문하기</button><a class="btn" href="#/c/${encodeURIComponent(c.id)}" data-close>자세히</a>` : `<a class="btn btn-primary" href="#/c/${encodeURIComponent(c.id)}" data-close>자세히 · 후기 보기</a>`}
         ${u?.isAdmin ? `<a class="btn" href="#/admin/edit/${encodeURIComponent(c.id)}" data-close>레시피 수정</a>` : ""}
       </div>
     </div>`, "peek-sheet");
+  $("#peekOrder")?.addEventListener("click", () => orderSheet(c));
   navigator.vibrate?.(12);
 }
 
@@ -252,20 +256,24 @@ function renderNav() {
   const route = location.hash || "#/";
   $("#navLinks").innerHTML = `
     <a href="#/" class="${route === "#/" || route.startsWith("#/c/") ? "on" : ""}">메뉴</a>
-    ${u?.isAdmin ? `<a href="#/admin" class="${route.startsWith("#/admin") ? "on" : ""}">관리자</a>` : ""}
+    ${u?.isAdmin ? `<a href="#/admin/orders" class="${route === "#/admin/orders" ? "on" : ""}">오늘 주문 <span class="nbadge" data-order-badge hidden></span></a>` : `<a href="#/orders" class="${route === "#/orders" ? "on" : ""}">내 주문 <span class="nbadge" data-order-badge hidden></span></a>`}
+    ${u?.isAdmin ? `<a href="#/admin" class="${route.startsWith("#/admin") && route !== "#/admin/orders" ? "on" : ""}">관리자</a>` : ""}
     ${u
       ? `<button class="user-chip" id="userChip" title="${esc(u.email || "")}"><span class="avatar">${initial(u.name)}</span><span class="hide-sm">${esc(u.name)}</span>${u.isAdmin ? '<span class="badge-admin hide-sm">ADMIN</span>' : ""}</button>
          <button id="logoutBtn" aria-label="로그아웃" title="로그아웃">${ICON.logout}</button>`
       : `<button class="btn btn-primary btn-sm" id="loginBtn">로그인</button>`}
   `;
   $("#loginBtn")?.addEventListener("click", () => openAuth());
+  setTimeout(updateOrderBadge);
   // 휴대폰 하단 탭바
   const tab = (href, on, icon, label, id = "") => `<a href="${href}" ${id ? `id="${id}"` : ""} class="${on ? "on" : ""}">${icon}<span>${label}</span></a>`;
+  const badge = '<i class="tbadge" data-order-badge hidden></i>';
   const isMenu = route === "#/" || route.startsWith("#/c/");
   $("#tabbar").innerHTML = [
     tab("#/", isMenu, TAB.menu, "메뉴"),
     tab("#/", false, ICON.search, "검색", "tabSearch"),
-    u?.isAdmin ? tab("#/admin", route.startsWith("#/admin"), TAB.admin, "관리자") : "",
+    u?.isAdmin ? tab("#/admin/orders", route === "#/admin/orders", TAB.bell + badge, "주문") : tab("#/orders", route === "#/orders", TAB.receipt + badge, "내 주문"),
+    u?.isAdmin ? tab("#/admin", route.startsWith("#/admin") && route !== "#/admin/orders", TAB.admin, "관리자") : "",
     u ? tab("#/", false, `<span class="avatar">${initial(u.name)}</span>`, "로그아웃", "tabLogout") : tab("#/login", false, TAB.user, "로그인", "tabLogin"),
   ].join("");
   $("#tabSearch").addEventListener("click", (e) => {
@@ -588,6 +596,7 @@ async function viewDetail(id) {
       </div>
       <div class="recipe">
         ${recipeHTML(c)}
+        ${canOrder(u) ? `<button class="btn btn-primary btn-order" id="orderBtn">주문하기</button>` : ""}
         <div class="actions">
           <button class="btn" id="shareBtn">${ICON.share} 공유</button>
           ${u?.isAdmin ? `<a class="btn btn-ghost" href="#/admin/edit/${encodeURIComponent(c.id)}">레시피 수정</a><button class="btn btn-ghost btn-del" id="delMenu">메뉴 삭제</button>` : ""}
@@ -612,6 +621,7 @@ async function viewDetail(id) {
 
   $("#nudgeLogin")?.addEventListener("click", () => openAuth());
   $("#delMenu")?.addEventListener("click", () => deleteMenu(c, "#/"));
+  $("#orderBtn")?.addEventListener("click", () => orderSheet(c));
   $("#likeBtn").addEventListener("click", async (e) => {
     if (!store.user) return openAuth();
     const btn = e.currentTarget;
@@ -1031,6 +1041,331 @@ async function viewEditor(id) {
   viewEditor.isDirty = () => dirty;
 }
 
+// ───────────────────────── 주문 ─────────────────────────
+// 손님: 메뉴에서 주문 → '내 주문'에서 상태 확인
+// 관리자: 앱을 켜 둔 동안 새 주문이 오면 소리·진동·배너로 알림, '오늘 주문'에서 처리
+const ORDER_LABEL = { new: "접수됨", making: "만드는 중", done: "완료", canceled: "취소됨" };
+const BIZ_CUTOFF_HOUR = 6; // 영업일 기준: 오전 6시에 '오늘'이 바뀜 (새벽 주문도 전날 영업일로)
+const canOrder = (u = store.user) => !u?.isAdmin; // 관리자가 아닌 모든 사람에게 버튼(비로그인은 누르면 로그인)
+function bizStart(now = Date.now()) {
+  const d = new Date(now);
+  if (d.getHours() < BIZ_CUTOFF_HOUR) d.setDate(d.getDate() - 1);
+  d.setHours(BIZ_CUTOFF_HOUR, 0, 0, 0);
+  return d.getTime();
+}
+const hhmm = (ms) => new Date(ms).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false });
+const soundOn = () => { try { return localStorage.getItem("zg_sound") !== "0"; } catch { return true; } };
+
+// 알림음: 휴대폰은 화면을 한 번 터치한 뒤에야 소리를 낼 수 있어서, 첫 터치 때 오디오를 깨워 둠
+let audioCtx = null;
+function unlockAudio() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+  } catch {}
+}
+addEventListener("pointerdown", unlockAudio, { passive: true });
+function chime(times = 2) {
+  if (!soundOn() || !audioCtx) return;
+  const t0 = audioCtx.currentTime + 0.02;
+  for (let r = 0; r < times; r++) {
+    [[880, 0], [1318.5, 0.16]].forEach(([f, dt]) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      const s = t0 + r * 0.55 + dt;
+      o.type = "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, s);
+      g.gain.exponentialRampToValueAtTime(0.35, s + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.38);
+      o.connect(g).connect(audioCtx.destination); o.start(s); o.stop(s + 0.4);
+    });
+  }
+}
+
+// 실시간 주문 상태 (로그인 계정에 따라 하나만 구독)
+const orders = { mine: [], today: [], ready: false, since: 0, unsub: null, seen: null, status: new Map(), subs: new Set() };
+const notifyOrderViews = () => { orders.subs.forEach((f) => f()); updateOrderBadge(); };
+function stopOrderWatch() { orders.unsub?.(); orders.unsub = null; orders.mine = []; orders.today = []; orders.ready = false; orders.seen = null; orders.status.clear(); updateOrderBadge(); }
+function startOrderWatch() {
+  stopOrderWatch();
+  const u = store.user;
+  if (!u) return;
+  const onErr = (e) => { console.warn("주문 구독 오류", e); orders.error = e.message; notifyOrderViews(); };
+  if (u.isAdmin) {
+    orders.since = bizStart();
+    orders.unsub = store.watchOrdersSince(orders.since, (list) => {
+      orders.error = null;
+      const fresh = orders.seen ? list.filter((o) => !orders.seen.has(o.id) && o.status === "new") : [];
+      orders.seen = new Set(list.map((o) => o.id));
+      orders.today = list; orders.ready = true;
+      notifyOrderViews();
+      if (fresh.length) alertNewOrders(fresh);
+    }, onErr);
+  } else {
+    orders.unsub = store.watchMyOrders((list) => {
+      orders.error = null;
+      // 내 주문 상태가 바뀌면 알려줌 (앱을 켜 둔 동안)
+      if (orders.ready) list.forEach((o) => {
+        const prev = orders.status.get(o.id);
+        if (prev && prev !== o.status) {
+          if (o.status === "making") toast(`${o.cocktailName} 만드는 중이에요`);
+          if (o.status === "done") { toast(`${o.cocktailName} 준비됐어요! 🍸`); navigator.vibrate?.([80, 60, 80]); chime(1); }
+          if (o.status === "canceled" && prev !== "canceled") toast(`${o.cocktailName} 주문이 취소됐어요`);
+        }
+      });
+      list.forEach((o) => orders.status.set(o.id, o.status));
+      orders.mine = list; orders.ready = true;
+      notifyOrderViews();
+    }, onErr);
+  }
+}
+// 영업일이 바뀌면(오전 6시) 관리자 '오늘 주문'을 새로 구독
+setInterval(() => { if (store?.user?.isAdmin && orders.unsub && bizStart() !== orders.since) startOrderWatch(); }, 60 * 1000);
+
+function updateOrderBadge() {
+  const n = store?.user?.isAdmin ? orders.today.filter((o) => o.status === "new").length : orders.mine.filter((o) => o.status === "new" || o.status === "making").length;
+  $$("[data-order-badge]").forEach((b) => { b.textContent = n; b.hidden = !n; });
+  if (store?.user?.isAdmin) document.title = (n ? `(${n}) ` : "") + "Bar-0갑 · ZERO GAP";
+}
+
+function alertNewOrders(list) {
+  const o = list[0];
+  const more = list.length > 1 ? ` 외 ${list.length - 1}건` : "";
+  const text = `${o.cocktailName} ${o.qty}잔${o.table ? ` · ${o.table}번 테이블` : ""}${more}`;
+  chime(2);
+  navigator.vibrate?.([200, 100, 200, 100, 300]);
+  let bar = $("#orderAlert");
+  if (!bar) {
+    bar = document.createElement("a");
+    bar.id = "orderAlert"; bar.className = "order-alert"; bar.href = "#/admin/orders";
+    document.body.appendChild(bar);
+    bar.addEventListener("click", () => bar.classList.remove("show"));
+  }
+  bar.innerHTML = `<span class="oa-dot"></span><span><b>새 주문</b>${esc(text)}</span><span class="oa-go">보기</span>`;
+  bar.classList.remove("show"); void bar.offsetWidth; bar.classList.add("show");
+  clearTimeout(alertNewOrders._t);
+  alertNewOrders._t = setTimeout(() => bar.classList.remove("show"), 9000);
+  // 다른 앱을 보고 있을 때(앱은 켜져 있음): 휴대폰 알림으로도 띄움
+  if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+    navigator.serviceWorker?.ready.then((r) => r.showNotification("Bar-0갑 새 주문", { body: text, tag: "order", renotify: true, icon: "icons/icon-192.png", badge: "icons/icon-192.png", data: { url: "#/admin/orders" } })).catch(() => {});
+  }
+}
+
+// 주문 시트
+function orderSheet(c) {
+  if (!store.user) return openAuth(); // 로그인 후 지금 화면으로 돌아옴
+  let table = ""; try { table = localStorage.getItem("zg_table") || ""; } catch {}
+  const el = openSheet(`
+    <form class="sheet-body order-form" id="orderForm">
+      <div class="of-head">
+        <div class="of-img"><img src="${esc(c.image || "")}" alt=""></div>
+        <div><span class="eyebrow">${esc(c.category || "")}</span><h3>${esc(c.name)}</h3>${c.nameEn ? `<p class="muted">${esc(c.nameEn)}</p>` : ""}</div>
+      </div>
+      <div class="of-row">
+        <b>수량</b>
+        <div class="stepper"><button type="button" data-q="-1" aria-label="한 잔 빼기">−</button><output id="ofQty">1</output><button type="button" data-q="1" aria-label="한 잔 더">＋</button></div>
+      </div>
+      <label class="field"><span>테이블 번호 <small class="muted">(선택)</small></span><input class="input" name="table" inputmode="numeric" maxlength="10" placeholder="예: 3" value="${esc(table)}"></label>
+      <label class="field"><span>요청사항 <small class="muted">(선택)</small></span><input class="input" name="memo" maxlength="60" placeholder="예: 얼음 적게, 덜 달게"></label>
+      <div class="peek-actions"><button class="btn btn-ghost" type="button" data-close>닫기</button><button class="btn btn-primary" type="submit" id="ofGo">주문하기</button></div>
+    </form>`, "order-sheet");
+  let qty = 1;
+  $("#orderForm", el).addEventListener("click", (e) => {
+    const b = e.target.closest("[data-q]");
+    if (!b) return;
+    qty = Math.max(1, Math.min(20, qty + Number(b.dataset.q)));
+    $("#ofQty", el).textContent = qty;
+  });
+  $("#orderForm", el).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = e.currentTarget, btn = $("#ofGo", el);
+    btn.disabled = true; btn.textContent = "주문 중…";
+    const t = f.table.value.trim();
+    try { localStorage.setItem("zg_table", t); } catch {}
+    try {
+      await store.placeOrder({ cocktailId: c.id, cocktailName: c.name, qty, table: t, memo: f.memo.value });
+      closeSheet();
+      navigator.vibrate?.(20);
+      toast(`${c.name} ${qty}잔 주문했어요`);
+      if ((location.hash || "#/") !== "#/orders") setTimeout(() => { location.hash = "#/orders"; }, 450);
+    } catch (err) { toast(err.message); btn.disabled = false; btn.textContent = "주문하기"; }
+  });
+}
+
+const orderPill = (s) => `<span class="o-pill st-${s}">${ORDER_LABEL[s] || s}</span>`;
+
+// 손님: 내 주문
+async function viewMyOrders() {
+  const u = store.user;
+  if (u?.isAdmin) { location.replace("#/admin/orders"); return; }
+  if (!u) {
+    setView(`<div class="empty"><h2 style="margin:0 0 8px">내 주문</h2><p class="muted">로그인하면 메뉴를 주문하고 주문 내역을 볼 수 있어요.</p><button class="btn btn-primary" id="oLogin">로그인</button></div>`);
+    $("#oLogin").addEventListener("click", () => openAuth());
+    return;
+  }
+  await getAll();
+  setView(`
+    <div class="page-head"><h1>내 주문<em>orders</em></h1></div>
+    <div id="myOrders"><div class="empty" style="border:0">불러오는 중…</div></div>`);
+  const draw = () => {
+    const box = $("#myOrders");
+    if (!box) return;
+    if (orders.error) { box.innerHTML = `<div class="empty">주문 내역을 불러오지 못했어요.<br><small class="muted">${esc(orders.error)}</small></div>`; return; }
+    if (!orders.ready) return;
+    const list = orders.mine;
+    if (!list.length) { box.innerHTML = `<div class="empty"><p>아직 주문한 메뉴가 없어요.</p><a class="btn btn-primary" href="#/">메뉴 보러 가기</a></div>`; return; }
+    const live = list.filter((o) => o.status === "new" || o.status === "making");
+    const past = list.filter((o) => !live.includes(o));
+    const card = (o) => {
+      const c = (cache || []).find((x) => x.id === o.cocktailId);
+      return `
+      <div class="ocard st-${o.status}">
+        ${c?.image ? `<img class="o-img" src="${esc(c.image)}" alt="" loading="lazy">` : `<span class="o-img"></span>`}
+        <div class="o-body">
+          <div class="o-top"><b>${esc(o.cocktailName)} <span class="o-qty">×${o.qty}</span></b>${orderPill(o.status)}</div>
+          <div class="o-meta">${new Date(o.createdAt).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })} ${hhmm(o.createdAt)}${o.table ? ` · ${esc(o.table)}번 테이블` : ""}</div>
+          ${o.memo ? `<div class="o-memo">${esc(o.memo)}</div>` : ""}
+          <div class="o-btns">
+            ${o.status === "new" ? `<button class="btn btn-sm btn-danger" data-cancel="${esc(o.id)}">주문 취소</button>` : ""}
+            ${c && !live.includes(o) ? `<button class="btn btn-sm" data-again="${esc(c.id)}">다시 주문</button>` : ""}
+          </div>
+        </div>
+      </div>`;
+    };
+    box.innerHTML = `
+      ${live.length ? `<h3 class="o-sec">진행 중 <span>${live.length}</span></h3><div class="olist">${live.map(card).join("")}</div>
+        <p class="small muted" style="margin:8px 2px 0">'접수됨'일 때만 취소할 수 있어요. 만들기 시작하면 바로 알려드려요.</p>` : ""}
+      ${past.length ? `<h3 class="o-sec">지난 주문 <span>${past.length}</span></h3><div class="olist">${past.map(card).join("")}</div>` : ""}`;
+  };
+  draw();
+  orders.subs.add(draw);
+  viewCleanup = () => orders.subs.delete(draw);
+  $("#myOrders").addEventListener("click", async (e) => {
+    const cx = e.target.closest("[data-cancel]");
+    if (cx) {
+      const o = orders.mine.find((x) => x.id === cx.dataset.cancel);
+      if (!o || !confirm(`${o.cocktailName} ${o.qty}잔 주문을 취소할까요?`)) return;
+      try { await store.setOrderStatus(o.id, "canceled"); toast("주문을 취소했어요"); } catch (err) { toast(err.message); }
+      return;
+    }
+    const ag = e.target.closest("[data-again]");
+    if (ag) { const c = cache.find((x) => x.id === ag.dataset.again); if (c) orderSheet(c); }
+  });
+}
+
+// 관리자: 오늘 주문 현황
+let wakeLock = null;
+async function setWake(on) {
+  try {
+    if (on) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; $("#wakeBtn")?.classList.remove("on"); }); }
+    else { await wakeLock?.release(); wakeLock = null; }
+  } catch { toast("이 기기에서는 화면 켜두기를 쓸 수 없어요"); }
+  $("#wakeBtn")?.classList.toggle("on", !!wakeLock);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && setWake.want && !wakeLock) setWake(true); });
+
+async function viewAdminOrders() {
+  if (!adminGuard()) return;
+  await getAll();
+  let tab = "live";
+  const day = new Date(bizStart());
+  const notifSupported = "Notification" in window && "serviceWorker" in navigator && location.protocol === "https:";
+  setView(`
+    <div class="page-head">
+      <h1>오늘 주문<em>orders</em></h1>
+      <p class="muted small" style="margin:0;width:100%">${day.toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short" })} 영업일 · 오전 ${BIZ_CUTOFF_HOUR}시부터 집계</p>
+    </div>
+    <div class="o-stats" id="oStats"></div>
+    <div class="o-tools">
+      <button class="o-tool ${soundOn() ? "on" : ""}" id="soundBtn"><span class="dot"></span>알림 소리</button>
+      <button class="o-tool ${wakeLock ? "on" : ""}" id="wakeBtn" ${"wakeLock" in navigator ? "" : "hidden"}><span class="dot"></span>화면 켜두기</button>
+      ${notifSupported ? `<button class="o-tool ${Notification.permission === "granted" ? "on" : ""}" id="notiBtn"><span class="dot"></span>다른 앱 볼 때도 알림</button>` : ""}
+      <button class="o-tool" id="testBtn">소리 시험</button>
+    </div>
+    <p class="small muted o-hint">이 화면(또는 Bar-0갑 앱)이 켜져 있는 동안 새 주문이 오면 소리·진동·배너로 알려요. 휴대폰 화면이 꺼지면 알림이 오지 않으니 '화면 켜두기'를 켜 두세요.</p>
+    <div class="seg seg-3 o-tabs" id="oTabs">
+      <button type="button" class="on" data-t="live">진행 중</button><button type="button" data-t="done">완료·취소</button><button type="button" data-t="all">전체</button>
+    </div>
+    <div id="oList" class="olist"></div>
+    <section class="ed-section" id="oTop" style="margin-top:22px"></section>`);
+  const draw = () => {
+    const box = $("#oList");
+    if (!box) return;
+    if (orders.error) { box.innerHTML = `<div class="empty">주문을 불러오지 못했어요.<br><small class="muted">${esc(orders.error)}<br>Firestore 규칙이 게시됐는지 확인해주세요.</small></div>`; return; }
+    if (!orders.ready) { box.innerHTML = `<div class="empty" style="border:0">불러오는 중…</div>`; return; }
+    const all = orders.today;
+    const cnt = (s) => all.filter((o) => o.status === s).length;
+    const cups = all.filter((o) => o.status !== "canceled").reduce((a, o) => a + o.qty, 0);
+    $("#oStats").innerHTML = [["대기", cnt("new"), "new"], ["만드는 중", cnt("making"), "making"], ["완료", cnt("done"), "done"], ["오늘 총 잔", cups, "sum"]]
+      .map(([l, n, k]) => `<div class="o-stat st-${k}"><b>${n}</b><span>${l}</span></div>`).join("");
+    const list = all.filter((o) => tab === "all" || (tab === "live" ? o.status === "new" || o.status === "making" : o.status === "done" || o.status === "canceled"))
+      // 진행 중은 오래된 주문부터 (먼저 들어온 것부터 만들기)
+      .sort((a, b) => tab === "live" ? a.createdAt - b.createdAt : b.createdAt - a.createdAt);
+    box.innerHTML = list.length ? list.map((o) => {
+      const c = (cache || []).find((x) => x.id === o.cocktailId);
+      return `
+      <div class="ocard admin st-${o.status}">
+        ${c?.image ? `<img class="o-img" src="${esc(c.image)}" alt="" loading="lazy">` : `<span class="o-img"></span>`}
+        <div class="o-body">
+          <div class="o-top"><b>${esc(o.cocktailName)} <span class="o-qty">×${o.qty}</span></b>${orderPill(o.status)}</div>
+          <div class="o-meta">${o.table ? `<b class="o-table">${esc(o.table)}번</b> · ` : ""}${esc(o.name)} · ${hhmm(o.createdAt)} (${timeAgo(o.createdAt)})</div>
+          ${o.memo ? `<div class="o-memo">${esc(o.memo)}</div>` : ""}
+          <div class="o-btns">
+            ${o.status === "new" ? `<button class="btn btn-sm btn-primary" data-st="making" data-id="${esc(o.id)}">만들기 시작</button>` : ""}
+            ${o.status === "making" ? `<button class="btn btn-sm btn-primary" data-st="done" data-id="${esc(o.id)}">완료</button>` : ""}
+            ${o.status === "new" || o.status === "making" ? `<button class="btn btn-sm btn-danger" data-st="canceled" data-id="${esc(o.id)}">취소</button>` : ""}
+            ${o.status === "done" || o.status === "canceled" ? `<button class="btn btn-sm btn-ghost" data-st="${o.status === "done" ? "making" : "new"}" data-id="${esc(o.id)}">되돌리기</button>` : ""}
+            ${c ? `<button class="btn btn-sm btn-ghost" data-recipe="${esc(c.id)}">레시피</button>` : ""}
+          </div>
+        </div>
+      </div>`;
+    }).join("") : `<div class="empty">${tab === "live" ? "지금 처리할 주문이 없어요." : "아직 없어요."}</div>`;
+    // 많이 나간 메뉴
+    const tally = {};
+    all.filter((o) => o.status !== "canceled").forEach((o) => { tally[o.cocktailName] = (tally[o.cocktailName] || 0) + o.qty; });
+    const top = Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, 5);
+    $("#oTop").innerHTML = top.length ? `<h3 class="set-title">오늘 많이 나간 메뉴</h3><ol class="o-top5">${top.map(([n, q]) => `<li><span>${esc(n)}</span><b>${q}잔</b></li>`).join("")}</ol>` : "";
+    $("#oTop").hidden = !top.length;
+  };
+  draw();
+  orders.subs.add(draw);
+  viewCleanup = () => orders.subs.delete(draw);
+  // 1분마다 '몇 분 전' 갱신
+  const tick = setInterval(() => { if (!$("#oList")) return clearInterval(tick); draw(); }, 60 * 1000);
+  $("#oTabs").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-t]");
+    if (!b) return;
+    tab = b.dataset.t;
+    $$("#oTabs button").forEach((x) => x.classList.toggle("on", x === b));
+    draw();
+  });
+  $("#oList").addEventListener("click", async (e) => {
+    const r = e.target.closest("[data-recipe]");
+    if (r) { const c = cache.find((x) => x.id === r.dataset.recipe); if (c) peekRecipe(c); return; }
+    const b = e.target.closest("[data-st]");
+    if (!b) return;
+    const o = orders.today.find((x) => x.id === b.dataset.id);
+    if (b.dataset.st === "canceled" && !confirm(`${o.cocktailName} ${o.qty}잔 주문을 취소할까요?`)) return;
+    b.disabled = true;
+    try { await store.setOrderStatus(b.dataset.id, b.dataset.st); navigator.vibrate?.(10); }
+    catch (err) { toast(err.message); b.disabled = false; }
+  });
+  $("#soundBtn").addEventListener("click", (e) => {
+    const on = !soundOn();
+    try { localStorage.setItem("zg_sound", on ? "1" : "0"); } catch {}
+    e.currentTarget.classList.toggle("on", on);
+    if (on) { unlockAudio(); chime(1); }
+  });
+  $("#testBtn").addEventListener("click", () => { unlockAudio(); setTimeout(() => chime(2), 60); navigator.vibrate?.([200, 100, 200]); });
+  $("#wakeBtn")?.addEventListener("click", () => { setWake.want = !wakeLock; setWake(!wakeLock); });
+  $("#notiBtn")?.addEventListener("click", async (e) => {
+    if (Notification.permission === "granted") return toast("이미 켜져 있어요");
+    if (Notification.permission === "denied") return toast("휴대폰 설정에서 이 앱의 알림을 허용해주세요");
+    const p = await Notification.requestPermission();
+    e.currentTarget.classList.toggle("on", p === "granted");
+    toast(p === "granted" ? "알림을 켰어요" : "알림이 허용되지 않았어요");
+  });
+}
+
 // ───────────────────────── 라우터 ─────────────────────────
 let lastHash = location.hash;
 async function route() {
@@ -1041,18 +1376,21 @@ async function route() {
   viewEditor.isDirty = null;
   window.onbeforeunload = null;
   closeSheet(true);
+  viewCleanup?.(); viewCleanup = null;
   lastHash = location.hash;
   const h = decodeURIComponent((location.hash || "#/").slice(1));
   // 첫 방문(로그인도, 둘러보기 선택도 안 한 상태)이면 메인 대신 로그인 화면을 먼저 보여줌
   if ((h === "/" || h === "") && !store.user && !isGuest()) { history.replaceState(null, "", "#/login"); return route(); }
   document.body.classList.remove("gate");
-  document.body.classList.toggle("editing", h.startsWith("/admin/"));
+  document.body.classList.toggle("editing", h.startsWith("/admin/") && h !== "/admin/orders");
   renderNav();
   try {
     let m;
     if (h === "/login" || h === "/signup") await viewLogin(h === "/signup" ? "signup" : "login");
     else if ((m = h.match(/^\/c\/(.+)$/))) await viewDetail(m[1]);
     else if (h === "/admin") await viewAdmin();
+    else if (h === "/admin/orders") await viewAdminOrders();
+    else if (h === "/orders") await viewMyOrders();
     else if (h === "/admin/new") await viewEditor(null);
     else if ((m = h.match(/^\/admin\/edit\/(.+)$/))) await viewEditor(m[1]);
     else { await viewHome(); }
@@ -1078,6 +1416,7 @@ async function route() {
   }
   let first = true;
   store.onAuth(() => {
+    startOrderWatch(); // 주문 실시간 구독 (관리자: 오늘 주문 · 손님: 내 주문)
     if (first) { first = false; return; }
     route(); // 로그인 상태가 바뀌면 현재 화면을 다시 그림
   });
