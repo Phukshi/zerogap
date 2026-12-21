@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS, pushInfo, TOP_DAYS } from "./store.js?v=30";
+import { createStore, DEFAULT_SETTINGS, pushInfo, TOP_DAYS } from "./store.js?v=31";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -1275,9 +1275,13 @@ async function viewMyOrders() {
     return;
   }
   await getAll();
+  let myPer = "today"; // 기본: 오늘 주문만
   setView(`
     <div class="page-head"><h1>내 주문<em>orders</em></h1></div>
     ${pushCard(false)}
+    <div class="o-period" id="myPer">
+      ${[["today", "오늘"], ["7d", "7일"], ["30d", "30일"], ["all", "전체"]].map(([k, l]) => `<button type="button" data-per="${k}" class="${k === "today" ? "on" : ""}">${l}</button>`).join("")}
+    </div>
     <div id="myOrders"><div class="empty" style="border:0">불러오는 중…</div></div>`);
   const draw = () => {
     const box = $("#myOrders");
@@ -1286,8 +1290,14 @@ async function viewMyOrders() {
     if (!orders.ready) return;
     const list = orders.mine;
     if (!list.length) { box.innerHTML = `<div class="empty"><p>아직 주문한 메뉴가 없어요.</p><a class="btn btn-primary" href="#/">메뉴 보러 가기</a></div>`; return; }
+    const since = { today: bizStart(), "7d": bizStart() - 6 * 86400000, "30d": bizStart() - 29 * 86400000 }[myPer] ?? 0;
     const live = list.filter((o) => o.status === "new" || o.status === "making");
-    const past = list.filter((o) => !live.includes(o));
+    const past = list.filter((o) => !live.includes(o) && o.createdAt >= since);
+    if (!live.length && !past.length) {
+      const label = { today: "오늘", "7d": "최근 7일 동안", "30d": "최근 30일 동안" }[myPer];
+      box.innerHTML = `<div class="empty"><p>${label} 주문한 메뉴가 없어요.</p><button class="btn" data-per-all>전체 주문 보기</button></div>`;
+      return;
+    }
     const card = (o) => {
       const c = (cache || []).find((x) => x.id === o.cocktailId);
       return `
@@ -1307,12 +1317,15 @@ async function viewMyOrders() {
     box.innerHTML = `
       ${live.length ? `<h3 class="o-sec">진행 중 <span>${live.length}</span></h3><div class="olist">${live.map(card).join("")}</div>
         <p class="small muted" style="margin:8px 2px 0">'접수됨'일 때만 취소할 수 있어요. 만들기 시작하면 바로 알려드려요.</p>` : ""}
-      ${past.length ? `<h3 class="o-sec">지난 주문 <span>${past.length}</span></h3><div class="olist">${past.map(card).join("")}</div>` : ""}`;
+      ${past.length ? `<h3 class="o-sec">${myPer === "today" ? "오늘 지난 주문" : "지난 주문"} <span>${past.length}</span></h3><div class="olist">${past.map(card).join("")}</div>` : ""}`;
   };
   draw();
   orders.subs.add(draw);
   viewCleanup = () => orders.subs.delete(draw);
   bindPushCard(false);
+  const setPer = (k) => { myPer = k; $$("#myPer button").forEach((x) => x.classList.toggle("on", x.dataset.per === k)); draw(); };
+  $("#myPer").addEventListener("click", (e) => { const b = e.target.closest("[data-per]"); if (b) setPer(b.dataset.per); });
+  $("#myOrders").addEventListener("click", (e) => { if (e.target.closest("[data-per-all]")) setPer("all"); });
   $("#myOrders").addEventListener("click", async (e) => {
     const cx = e.target.closest("[data-cancel]");
     if (cx) {
@@ -1341,13 +1354,40 @@ async function viewAdminOrders() {
   if (!adminGuard()) return;
   await getAll();
   let tab = "live";
-  const day = new Date(bizStart());
+  // 조회 기간: 오늘(기본·실시간 알림) · 어제 · 7일 · 30일 · 직접 선택 — 하루는 오전 6시 기준
+  const DAY = 86400 * 1000;
+  const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const bizOf = (str) => { const [y, m, d] = str.split("-").map(Number); return new Date(y, m - 1, d, BIZ_CUTOFF_HOUR).getTime(); };
+  const fmt = (ms) => new Date(ms).toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short" });
+  let per = "today", rows = null, rowsErr = "", unsubR = null, custom = { from: ymd(bizStart() - 6 * DAY), to: ymd(bizStart()) };
+  const rangeOf = () => {
+    const t = bizStart();
+    if (per === "yesterday") return [t - DAY, t];
+    if (per === "7d") return [t - 6 * DAY, null];
+    if (per === "30d") return [t - 29 * DAY, null];
+    if (per === "custom") { const a = bizOf(custom.from), b = bizOf(custom.to) + DAY; return a <= b ? [a, b] : [b - DAY, a + DAY]; }
+    return [t, null];
+  };
+  const rangeText = () => {
+    const [a, b] = rangeOf();
+    if (per === "today" || per === "yesterday") return `${fmt(a)} 영업일 · 오전 ${BIZ_CUTOFF_HOUR}시 기준`;
+    return `${fmt(a)} ~ ${fmt(b ? b - DAY : bizStart())} · 오전 ${BIZ_CUTOFF_HOUR}시 기준`;
+  };
+  const current = () => (per === "today" ? orders.today : rows || []);
   const notifSupported = "Notification" in window && "serviceWorker" in navigator && location.protocol === "https:";
   setView(`
     <div class="page-head">
-      <h1>오늘 주문<em>orders</em></h1>
-      <p class="muted small" style="margin:0;width:100%">${day.toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short" })} 영업일 · 오전 ${BIZ_CUTOFF_HOUR}시부터 집계</p>
+      <h1 id="oTitle">오늘 주문<em>orders</em></h1>
+      <p class="muted small" style="margin:0;width:100%" id="oRange"></p>
     </div>
+    <div class="o-period" id="oPer">
+      ${[["today", "오늘"], ["yesterday", "어제"], ["7d", "7일"], ["30d", "30일"], ["custom", "기간 선택"]].map(([k, l]) => `<button type="button" data-per="${k}" class="${k === "today" ? "on" : ""}">${l}</button>`).join("")}
+    </div>
+    <form class="o-custom" id="oCustom" hidden>
+      <input class="input" type="date" name="from" value="${custom.from}" max="${ymd(bizStart())}" aria-label="시작일"><span>~</span>
+      <input class="input" type="date" name="to" value="${custom.to}" max="${ymd(bizStart())}" aria-label="종료일">
+      <button class="btn btn-sm btn-primary" type="submit">조회</button>
+    </form>
     <div class="o-stats" id="oStats"></div>
     <div class="o-tools">
       <button class="o-tool ${soundOn() ? "on" : ""}" id="soundBtn"><span class="dot"></span>알림 소리</button>
@@ -1365,12 +1405,14 @@ async function viewAdminOrders() {
   const draw = () => {
     const box = $("#oList");
     if (!box) return;
-    if (orders.error) { box.innerHTML = `<div class="empty">주문을 불러오지 못했어요.<br><small class="muted">${esc(orders.error)}<br>Firestore 규칙이 게시됐는지 확인해주세요.</small></div>`; return; }
-    if (!orders.ready) { box.innerHTML = `<div class="empty" style="border:0">불러오는 중…</div>`; return; }
-    const all = orders.today;
+    $("#oRange").textContent = rangeText();
+    const err = per === "today" ? orders.error : rowsErr;
+    if (err) { box.innerHTML = `<div class="empty">주문을 불러오지 못했어요.<br><small class="muted">${esc(err)}</small></div>`; return; }
+    if (per === "today" ? !orders.ready : !rows) { box.innerHTML = `<div class="empty" style="border:0">불러오는 중…</div>`; return; }
+    const all = current();
     const cnt = (s) => all.filter((o) => o.status === s).length;
     const cups = all.filter((o) => o.status !== "canceled").reduce((a, o) => a + o.qty, 0);
-    $("#oStats").innerHTML = [["대기", cnt("new"), "new"], ["만드는 중", cnt("making"), "making"], ["완료", cnt("done"), "done"], ["오늘 총 잔", cups, "sum"]]
+    $("#oStats").innerHTML = [["대기", cnt("new"), "new"], ["만드는 중", cnt("making"), "making"], ["완료", cnt("done"), "done"], [per === "today" ? "오늘 총 잔" : "총 잔", cups, "sum"]]
       .map(([l, n, k]) => `<div class="o-stat st-${k}"><b>${n}</b><span>${l}</span></div>`).join("");
     const list = all.filter((o) => tab === "all" || (tab === "live" ? o.status === "new" || o.status === "making" : o.status === "done" || o.status === "canceled"))
       // 진행 중은 오래된 주문부터 (먼저 들어온 것부터 만들기)
@@ -1382,7 +1424,7 @@ async function viewAdminOrders() {
         ${c?.image ? `<img class="o-img" src="${esc(c.image)}" alt="" loading="lazy">` : `<span class="o-img"></span>`}
         <div class="o-body">
           <div class="o-top"><b>${esc(o.cocktailName)} <span class="o-qty">×${o.qty}</span></b>${orderPill(o.status)}</div>
-          <div class="o-meta">${o.table ? `<b class="o-table">${esc(o.table)}번</b> · ` : ""}${esc(o.name)} · ${hhmm(o.createdAt)} (${timeAgo(o.createdAt)})</div>
+          <div class="o-meta">${o.table ? `<b class="o-table">${esc(o.table)}번</b> · ` : ""}${esc(o.name)} · ${per === "today" ? `${hhmm(o.createdAt)} (${timeAgo(o.createdAt)})` : `${new Date(o.createdAt).getMonth() + 1}/${new Date(o.createdAt).getDate()} ${hhmm(o.createdAt)}`}</div>
           ${o.memo ? `<div class="o-memo">${esc(o.memo)}</div>` : ""}
           <div class="o-btns">
             ${o.status === "new" ? `<button class="btn btn-sm btn-primary" data-st="making" data-id="${esc(o.id)}">만들기 시작</button>` : ""}
@@ -1393,17 +1435,40 @@ async function viewAdminOrders() {
           </div>
         </div>
       </div>`;
-    }).join("") : `<div class="empty">${tab === "live" ? "지금 처리할 주문이 없어요." : "아직 없어요."}</div>`;
+    }).join("") : `<div class="empty">${tab === "live" ? (per === "today" ? "지금 처리할 주문이 없어요." : "이 기간에 진행 중인 주문이 없어요.") : "이 기간에 주문이 없어요."}</div>`;
     // 많이 나간 메뉴
     const tally = {};
     all.filter((o) => o.status !== "canceled").forEach((o) => { tally[o.cocktailName] = (tally[o.cocktailName] || 0) + o.qty; });
     const top = Object.entries(tally).sort((a, b) => b[1] - a[1]).slice(0, 5);
-    $("#oTop").innerHTML = top.length ? `<h3 class="set-title">오늘 많이 나간 메뉴</h3><ol class="o-top5">${top.map(([n, q]) => `<li><span>${esc(n)}</span><b>${q}잔</b></li>`).join("")}</ol>` : "";
+    $("#oTop").innerHTML = top.length ? `<h3 class="set-title">${per === "today" ? "오늘" : "이 기간"} 많이 나간 메뉴</h3><ol class="o-top5">${top.map(([n, q]) => `<li><span>${esc(n)}</span><b>${q}잔</b></li>`).join("")}</ol>` : "";
     $("#oTop").hidden = !top.length;
   };
   draw();
   orders.subs.add(draw);
-  viewCleanup = () => orders.subs.delete(draw);
+  viewCleanup = () => { orders.subs.delete(draw); unsubR?.(); };
+  const load = () => {
+    unsubR?.(); unsubR = null; rows = null; rowsErr = "";
+    $("#oTitle").firstChild.textContent = { today: "오늘 주문", yesterday: "어제 주문" }[per] || "주문 내역";
+    $("#oCustom").hidden = per !== "custom";
+    if (per !== "today") { const [a, b] = rangeOf(); unsubR = store.watchOrdersRange(a, b, (l) => { rows = l; draw(); }, (e) => { rowsErr = e.message; draw(); }); }
+    draw();
+  };
+  $("#oPer").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-per]");
+    if (!b || b.classList.contains("on")) return;
+    per = b.dataset.per;
+    $$("#oPer button").forEach((x) => x.classList.toggle("on", x === b));
+    // 지난 기간은 '전체'부터, 오늘은 '진행 중'부터
+    tab = per === "today" ? "live" : "all";
+    $$("#oTabs button").forEach((x) => x.classList.toggle("on", x.dataset.t === tab));
+    load();
+  });
+  $("#oCustom").addEventListener("submit", (e) => {
+    e.preventDefault();
+    custom = { from: e.currentTarget.from.value || custom.from, to: e.currentTarget.to.value || custom.to };
+    load();
+  });
+  load();
   // 1분마다 '몇 분 전' 갱신
   const tick = setInterval(() => { if (!$("#oList")) return clearInterval(tick); draw(); }, 60 * 1000);
   $("#oTabs").addEventListener("click", (e) => {
@@ -1418,7 +1483,7 @@ async function viewAdminOrders() {
     if (r) { const c = cache.find((x) => x.id === r.dataset.recipe); if (c) peekRecipe(c); return; }
     const b = e.target.closest("[data-st]");
     if (!b) return;
-    const o = orders.today.find((x) => x.id === b.dataset.id);
+    const o = current().find((x) => x.id === b.dataset.id);
     if (b.dataset.st === "canceled" && !confirm(`${o.cocktailName} ${o.qty}잔 주문을 취소할까요?`)) return;
     b.disabled = true;
     try { await store.setOrderStatus(b.dataset.id, b.dataset.st); navigator.vibrate?.(10); }

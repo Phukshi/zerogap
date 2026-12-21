@@ -192,6 +192,11 @@ function demoStore() {
       orderSubs.add(run); run();
       return () => orderSubs.delete(run);
     },
+    watchOrdersRange(from, to, cb) {
+      const run = () => cb(read(K.orders, []).filter((x) => x.createdAt >= from && (!to || x.createdAt < to)).sort((a, b) => b.createdAt - a.createdAt));
+      orderSubs.add(run); run();
+      return () => orderSubs.delete(run);
+    },
     watchOrdersSince(since, cb) {
       const run = () => cb(read(K.orders, []).filter((x) => x.createdAt >= since).sort((a, b) => b.createdAt - a.createdAt));
       orderSubs.add(run); run();
@@ -412,6 +417,13 @@ async function firebaseStore() {
       if (!user) { cb([]); return () => {}; }
       const q = F.query(F.collection(db, "orders"), F.where("uid", "==", user.uid), F.limit(100));
       return F.onSnapshot(q, (snap) => cb(snap.docs.map(orderOf).sort((a, b) => b.createdAt - a.createdAt)), (e) => onErr?.(errMsg(e)));
+    },
+    // 관리자 기간 조회 (to 가 없으면 지금까지)
+    watchOrdersRange(from, to, cb, onErr) {
+      const w = [F.where("createdAt", ">=", F.Timestamp.fromMillis(from))];
+      if (to) w.push(F.where("createdAt", "<", F.Timestamp.fromMillis(to)));
+      const q = F.query(F.collection(db, "orders"), ...w, F.orderBy("createdAt", "desc"), F.limit(1500));
+      return F.onSnapshot(q, (snap) => cb(snap.docs.map(orderOf)), (e) => onErr?.(errMsg(e)));
     },
     watchOrdersSince(since, cb, onErr) {
       const q = F.query(F.collection(db, "orders"), F.where("createdAt", ">=", F.Timestamp.fromMillis(since)), F.orderBy("createdAt", "desc"), F.limit(300));

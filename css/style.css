@@ -864,3 +864,14 @@ body.intro-on { overflow: hidden; }
 .t10-tabs button.on { background: var(--grad); color: #fff; box-shadow: 0 4px 14px rgba(255,80,140,.28); }
 .t10-note { display: block; padding: 0 4px; margin-top: -4px; font-size: 12px; color: var(--dim); }
 .t10-cnt { flex: none; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; color: #fff; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+
+/* v31: 주문 조회 기간 */
+.o-period { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 0 12px; padding: 2px 0; }
+.o-period::-webkit-scrollbar { display: none; }
+.o-period button { flex: none; appearance: none; font: inherit; font-size: 13px; font-weight: 700; padding: 7px 13px; border-radius: 999px; cursor: pointer;
+  color: var(--dim); background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); }
+.o-period button.on { color: #fff; background: var(--grad); border-color: transparent; }
+.o-custom { display: flex; align-items: center; gap: 6px; margin: -4px 0 12px; }
+.o-custom .input { flex: 1; min-width: 0; padding: 9px 10px; font-size: 14px; color-scheme: dark; }
+.o-custom span { color: var(--dim); }
+.o-custom .btn { flex: none; }
