@@ -158,6 +158,8 @@ exports.listMembers = onCall(async (req) => {
     if (ms > a.lastOrder) a.lastOrder = ms;
   });
   const ms = (s) => (s ? Date.parse(s) || 0 : 0);
+  const appr = {};
+  (await db.collection("members").get()).forEach((d) => { appr[d.id] = { approved: d.get("approved") === true, requested: true }; });
   const members = users.map((u) => {
     const email = (u.email || "").toLowerCase();
     return {
@@ -166,8 +168,28 @@ exports.listMembers = onCall(async (req) => {
       admin: ADMIN_EMAILS.includes(email), dev: email === ADMIN_EMAILS[0], disabled: !!u.disabled,
       createdAt: ms(u.metadata.creationTime), lastSignIn: ms(u.metadata.lastSignInTime), lastSeen: ms(u.metadata.lastRefreshTime),
       orders: 0, cups: 0, lastOrder: 0, ...(agg[u.uid] || {}),
+      approved: ADMIN_EMAILS.includes(email) || !!appr[u.uid]?.approved, requested: !!appr[u.uid]?.requested,
     };
   });
   logger.info("listMembers", { by: t.email, count: members.length });
   return { members };
+});
+
+// 새 회원이 승인을 기다리면 관리자에게 푸시
+exports.notifyNewMember = onDocumentCreated("members/{uid}", async (event) => {
+  const m = event.data?.data();
+  if (!m || m.approved) return;
+  let name = m.name || "", email = m.email || "";
+  try {
+    await new Promise((r) => setTimeout(r, 3000)); // 회원가입 직후 닉네임이 저장될 때까지 잠깐 대기
+    const u = await getAuth().getUser(event.params.uid);
+    name = u.displayName || name; email = u.email || email;
+  } catch {}
+  await send(await adminTokens(), {
+    title: "🙋 가입 승인 요청",
+    body: `${name || "새 회원"}${email ? ` (${email})` : ""} 님이 승인을 기다려요`,
+    url: "#/admin/members",
+    tag: `member-${event.params.uid}`,
+    kind: "member",
+  });
 });

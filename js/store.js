@@ -80,13 +80,18 @@ function demoStore() {
   let listeners = [];
   let user = null;
   const emit = () => listeners.forEach((f) => f(user));
-  const publicUser = (u) => u && { uid: u.uid, name: u.name, email: u.email, isAdmin: !!u.isAdmin };
+  const publicUser = (u) => u && { uid: u.uid, name: u.name, email: u.email, isAdmin: !!u.isAdmin, approved: !!u.isAdmin || !!u.approved };
 
   return {
     mode: "demo",
     async enablePush() { throw new Error("데모 모드에서는 푸시 알림을 쓸 수 없어요."); },
     async disablePush() {},
     async testPush() { return { tokens: 0 }; },
+    async setMemberApproved(id, on) {
+      if (!user?.isAdmin) throw new Error("관리자만 승인할 수 있어요.");
+      const all = read(K.users, []); const u = all.find((x) => x.uid === id);
+      if (u) { u.approved = !!on; write(K.users, all); }
+    },
     async listMembers() {
       if (!user?.isAdmin) throw new Error("관리자만 볼 수 있어요.");
       const agg = {};
@@ -95,7 +100,7 @@ function demoStore() {
         const a = (agg[o.uid] ||= { orders: 0, cups: 0, lastOrder: 0 });
         a.orders++; a.cups += o.qty; a.lastOrder = Math.max(a.lastOrder, o.createdAt);
       }
-      return read(K.users, []).map((u) => ({ uid: u.uid, email: u.email, name: u.name, provider: "password", admin: !!u.isAdmin, disabled: false,
+      return read(K.users, []).map((u) => ({ uid: u.uid, email: u.email, name: u.name, provider: "password", admin: !!u.isAdmin, disabled: false, approved: !!u.isAdmin || !!u.approved, requested: true,
         createdAt: u.createdAt || 0, lastSignIn: u.lastLoginAt || 0, lastSeen: u.lastLoginAt || 0, orders: 0, cups: 0, lastOrder: 0, ...(agg[u.uid] || {}) }));
     },
     async orderStats() {
@@ -130,7 +135,7 @@ function demoStore() {
       const users = read(K.users, []);
       if (users.some((x) => x.email.toLowerCase() === email.trim().toLowerCase())) throw new Error("이미 가입된 이메일이에요.");
       if (pw.length < 6) throw new Error("비밀번호는 6자 이상이어야 해요.");
-      const u = { uid: uid(), name: name.trim(), email: email.trim(), pw: await hash(pw), isAdmin: false, createdAt: Date.now(), lastLoginAt: Date.now() };
+      const u = { uid: uid(), name: name.trim(), email: email.trim(), pw: await hash(pw), isAdmin: false, approved: false, createdAt: Date.now(), lastLoginAt: Date.now() };
       users.push(u); write(K.users, users); write(K.session, u.uid); user = publicUser(u); emit();
     },
     async signInGoogle() { throw new Error("Google 로그인은 Firebase 연결 후 사용할 수 있어요."); },
@@ -248,9 +253,31 @@ async function firebaseStore() {
     name: u.displayName || (u.email || "").split("@")[0],
     email: u.email,
     isAdmin: !!u.email && u.emailVerified && adminSet.has(u.email.toLowerCase()),
+    approved: !!u.email && u.emailVerified && adminSet.has(u.email.toLowerCase()),
     emailVerified: u.emailVerified,
   };
-  A.onAuthStateChanged(auth, (u) => { user = toUser(u); listeners.forEach((f) => f(user)); ready(); });
+  // 가입 승인: 관리자가 아니면 members/{uid} 문서를 '승인 대기'로 만들고, 승인 여부를 실시간으로 지켜봄
+  let memberUnsub = null;
+  const emitAuth = () => listeners.forEach((f) => f(user));
+  A.onAuthStateChanged(auth, async (u) => {
+    memberUnsub?.(); memberUnsub = null;
+    user = toUser(u);
+    if (!user || user.isAdmin) { emitAuth(); ready(); return; }
+    const uid = user.uid, ref = F.doc(db, "members", uid);
+    try {
+      const s = await F.getDoc(ref);
+      if (!s.exists()) await F.setDoc(ref, { name: (user.name || "").slice(0, 60), email: (user.email || "").slice(0, 120), approved: false, createdAt: F.serverTimestamp() });
+    } catch (e) { console.warn("회원 등록 실패", e); }
+    if (user?.uid !== uid) return;
+    let first = true;
+    const done = (ok) => {
+      if (!user || user.uid !== uid) return;
+      if (!first && user.approved === ok) return;
+      user.approved = ok; emitAuth();
+      if (first) { first = false; ready(); }
+    };
+    memberUnsub = F.onSnapshot(ref, (s) => done(s.exists() && s.data().approved === true), (e) => { console.warn("승인 상태 확인 실패", e); done(false); });
+  });
 
   const errMsg = (e) => {
     const m = {
@@ -321,7 +348,7 @@ async function firebaseStore() {
       const cred = await A.createUserWithEmailAndPassword(auth, email.trim(), pw);
       await A.updateProfile(cred.user, { displayName: name.trim() });
       try { await A.sendEmailVerification(cred.user); } catch {}
-      user = toUser(cred.user); listeners.forEach((f) => f(user));
+      if (user?.uid === cred.user.uid) { user.name = name.trim(); emitAuth(); } else { user = toUser(cred.user); emitAuth(); }
     }),
     signInGoogle: wrap(async () => {
       const p = new A.GoogleAuthProvider();
@@ -410,6 +437,9 @@ async function firebaseStore() {
       try { const d = await F.getDoc(F.doc(db, "stats", "orders")); return sumRecent(d.exists() ? d.data() : {}); }
       catch (e) { console.warn("주문 집계를 못 읽었어요", e); return {}; }
     },
+    setMemberApproved: wrap(async (id, on) => {
+      await F.setDoc(F.doc(db, "members", id), { approved: !!on, approvedAt: F.serverTimestamp() }, { merge: true });
+    }),
     listMembers: wrap(async () => {
       const Fn = await import(`${base}/firebase-functions.js`);
       const r = await Fn.httpsCallable(Fn.getFunctions(app, "asia-northeast3"), "listMembers", { timeout: 30000 })();

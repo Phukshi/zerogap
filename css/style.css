@@ -892,3 +892,16 @@ body.intro-on { overflow: hidden; }
 .m-meta dt { flex: none; width: 76px; color: var(--dim); }
 .m-meta dd { margin: 0; min-width: 0; }
 .m-meta small { color: var(--dim); }
+
+/* v34: 가입 승인 */
+.mcard.wait { border-color: rgba(245,179,66,.55); background: rgba(245,179,66,.07); }
+.m-tag.wait { color: #1a1200; background: #F5B342; border-color: transparent; }
+.m-btns { display: flex; gap: 8px; margin-top: 10px; }
+.pending-wrap { min-height: calc(100dvh - 40px); display: grid; place-items: center; padding: 24px 0; }
+.pending-card { width: min(100%, 420px); padding: 32px 24px; text-align: center; }
+.pending-icon { font-size: 44px; margin-bottom: 8px; }
+.pending-card h2 { margin: 0 0 10px; font-size: 22px; }
+.pending-card p { color: var(--dim); line-height: 1.6; margin: 0 0 18px; font-size: 14px; }
+.pending-me { display: grid; gap: 2px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.05); margin-bottom: 18px; }
+.pending-me span { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; }
+.pending-card .btn { width: 100%; }

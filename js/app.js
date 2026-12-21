@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS, pushInfo, TOP_DAYS } from "./store.js?v=32";
+import { createStore, DEFAULT_SETTINGS, pushInfo, TOP_DAYS } from "./store.js?v=34";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -308,6 +308,24 @@ function openAuth(mode = "login") {
   location.hash = mode === "signup" ? "#/signup" : "#/login";
 }
 
+// 가입은 했지만 관리자 승인 전: 대기 화면만 (승인되면 자동으로 열림)
+function viewPending() {
+  document.body.classList.add("gate");
+  const u = store.user;
+  setView(`
+    <section class="pending-wrap">
+      <div class="gate-card pending-card">
+        <div class="pending-icon">⏳</div>
+        <h2>승인을 기다리고 있어요</h2>
+        <p>Bar-0갑은 관리자가 승인한 회원만 이용할 수 있어요.<br>승인되면 이 화면이 자동으로 바뀌어요.</p>
+        <div class="pending-me"><b>${esc(u.name || "")}</b><span>${esc(u.email || "")}</span></div>
+        <button class="btn" id="pendingOut">다른 계정으로 로그인</button>
+      </div>
+    </section>`);
+  $("#pendingOut").addEventListener("click", async () => { await store.signOut(); location.hash = "#/login"; });
+  window.scrollTo({ top: 0 });
+}
+
 async function viewLogin(mode = "login") {
   if (store.user) { location.replace(takeNext()); return; }
   document.body.classList.add("gate");
@@ -343,7 +361,7 @@ async function viewLogin(mode = "login") {
           ${isDemo ? "" : `<button type="button" class="btn" id="googleBtn">${ICON.google} Google로 계속하기</button>`}
           <div class="or">또는</div>
           <a class="btn guest-btn" href="#/" id="guestBtn">로그인 없이 둘러보기 →</a>
-          <p class="hint">둘러보기로도 메뉴와 레시피를 모두 볼 수 있어요. 좋아요와 한 줄 후기는 로그인 후 남길 수 있어요.
+          <p class="hint">${mode === "signup" ? "가입 후 관리자가 승인하면 이용할 수 있어요. " : ""}둘러보기로도 메뉴와 레시피를 모두 볼 수 있어요. 좋아요와 한 줄 후기는 로그인 후 남길 수 있어요.
           ${isDemo ? `<br><br>지금은 <b>데모 모드</b>예요. 데모 관리자: <code>admin@zerogap.demo</code> / <code>zerogap1234</code>` : ""}</p>
         </form>
       </section>`);
@@ -752,17 +770,19 @@ async function viewMembers() {
     if (!box || !list) return;
     const now = Date.now(), DAY = 86400000;
     const seen = (m) => Math.max(m.lastSeen, m.lastSignIn);
-    $("#mStats").innerHTML = [["전체 회원", list.length, "sum"], ["오늘 접속", list.filter((m) => seen(m) >= bizStart()).length, "making"], ["7일 내 접속", list.filter((m) => seen(m) >= now - 7 * DAY).length, "done"], ["오늘 가입", list.filter((m) => m.createdAt >= bizStart()).length, "new"]]
+    $("#mStats").innerHTML = [["전체 회원", list.length, "sum"], ["승인 대기", list.filter((m) => !m.approved).length, "new"], ["오늘 접속", list.filter((m) => seen(m) >= bizStart()).length, "making"], ["7일 내 접속", list.filter((m) => seen(m) >= now - 7 * DAY).length, "done"]]
       .map(([l, n, k]) => `<div class="o-stat st-${k}"><b>${n}</b><span>${l}</span></div>`).join("");
     const k = q.trim().toLowerCase();
     const rows = list.filter((m) => !k || (m.name + " " + m.email).toLowerCase().includes(k)).sort((a, b) =>
-      sort === "new" ? b.createdAt - a.createdAt : sort === "orders" ? b.cups - a.cups || seen(b) - seen(a) : sort === "name" ? (a.name || a.email).localeCompare(b.name || b.email, "ko") : seen(b) - seen(a));
+      // 승인 대기 회원은 항상 맨 위
+      (a.approved - b.approved) ||
+      (sort === "new" ? b.createdAt - a.createdAt : sort === "orders" ? b.cups - a.cups || seen(b) - seen(a) : sort === "name" ? (a.name || a.email).localeCompare(b.name || b.email, "ko") : seen(b) - seen(a)));
     $("#mSum").textContent = `${list.length}명 · ${k ? `검색 결과 ${rows.length}명` : "Firebase 로그인 기록 기준"}`;
     box.innerHTML = rows.length ? rows.map((m) => `
-      <div class="mcard${m.disabled ? " off" : ""}">
+      <div class="mcard${m.disabled ? " off" : ""}${m.approved ? "" : " wait"}">
         <span class="m-av">${esc((m.name || m.email || "?").trim().charAt(0).toUpperCase())}</span>
         <div class="m-body">
-          <div class="m-top"><b>${esc(m.name || "(이름 없음)")}</b>${m.dev ? `<span class="m-tag adm">개발자</span>` : m.admin ? `<span class="m-tag adm">관리자</span>` : ""}<span class="m-tag">${PROV[m.provider] || esc(m.provider)}</span>${m.disabled ? `<span class="m-tag">정지</span>` : ""}</div>
+          <div class="m-top"><b>${esc(m.name || "(이름 없음)")}</b>${m.dev ? `<span class="m-tag adm">개발자</span>` : m.admin ? `<span class="m-tag adm">관리자</span>` : ""}<span class="m-tag">${PROV[m.provider] || esc(m.provider)}</span>${m.disabled ? `<span class="m-tag">정지</span>` : ""}${m.approved ? "" : `<span class="m-tag wait">승인 대기</span>`}</div>
           <div class="m-mail">${esc(m.email)}</div>
           <dl class="m-meta">
             <div><dt>최근 접속</dt><dd>${when(seen(m))} <small>(${timeAgo(seen(m))})</small></dd></div>
@@ -770,11 +790,24 @@ async function viewMembers() {
             <div><dt>가입</dt><dd>${when(m.createdAt)}</dd></div>
             <div><dt>주문</dt><dd>${m.orders ? `${m.orders}건 · ${m.cups}잔 <small>(최근 ${when(m.lastOrder)})</small>` : "없음"}</dd></div>
           </dl>
+          ${m.admin ? "" : m.approved
+            ? `<div class="m-btns"><button class="btn btn-sm btn-ghost" data-appr="0" data-uid="${esc(m.uid)}">승인 취소</button></div>`
+            : `<div class="m-btns"><button class="btn btn-sm btn-primary" data-appr="1" data-uid="${esc(m.uid)}">승인</button></div>`}
         </div>
       </div>`).join("") : `<div class="empty">${k ? "검색 결과가 없어요." : "아직 가입한 회원이 없어요."}</div>`;
   };
   $("#mSort").addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (!b) return; sort = b.dataset.s; $$("#mSort button").forEach((x) => x.classList.toggle("on", x === b)); draw(); });
   $("#mq").addEventListener("input", (e) => { q = e.target.value; draw(); });
+  $("#mList").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-appr]");
+    if (!b) return;
+    const m = list.find((x) => x.uid === b.dataset.uid);
+    const on = b.dataset.appr === "1";
+    if (!on && !confirm(`${m.name || m.email} 님의 승인을 취소할까요?\n다시 승인할 때까지 주문·좋아요·후기를 쓸 수 없어요.`)) return;
+    b.disabled = true;
+    try { await store.setMemberApproved(m.uid, on); m.approved = on; toast(on ? `${m.name || m.email} 님을 승인했어요` : "승인을 취소했어요"); draw(); }
+    catch (err) { toast(err.message); b.disabled = false; }
+  });
   try { list = await store.listMembers(); draw(); }
   catch (e) { const b = $("#mList"); if (b) { b.innerHTML = `<div class="empty">회원 목록을 불러오지 못했어요.<br><small class="muted">${esc(e.message)}</small></div>`; $("#mSum").textContent = ""; } }
 }
@@ -1584,6 +1617,7 @@ async function route() {
   // 첫 방문(로그인도, 둘러보기 선택도 안 한 상태)이면 메인 대신 로그인 화면을 먼저 보여줌
   if ((h === "/" || h === "") && !store.user && !isGuest()) { history.replaceState(null, "", "#/login"); return route(); }
   document.body.classList.remove("gate");
+  if (store.user && !store.user.isAdmin && !store.user.approved) { renderNav(); return viewPending(); }
   document.body.classList.toggle("editing", h.startsWith("/admin/") && h !== "/admin/orders" && h !== "/admin/members");
   renderNav();
   try {
