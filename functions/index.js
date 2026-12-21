@@ -1,0 +1,102 @@
+// Bar-0갑 푸시 알림 서버 (Firebase Cloud Functions)
+//  - 새 주문이 들어오면 → 관리자 기기들에 "새 주문" 푸시
+//  - 관리자가 상태를 바꾸면 → 주문한 손님 기기에 "만드는 중 / 준비됐어요 / 취소" 푸시
+//  - 손님이 직접 취소하면 → 관리자 기기에 "주문 취소" 푸시
+// 기기 토큰은 앱이 Firestore pushTokens/{token} 에 저장해요.
+const { initializeApp } = require("firebase-admin/app");
+const { getFirestore } = require("firebase-admin/firestore");
+const { getMessaging } = require("firebase-admin/messaging");
+const { getAuth } = require("firebase-admin/auth");
+const { setGlobalOptions } = require("firebase-functions/v2");
+const { onDocumentCreated, onDocumentUpdatedWithAuthContext } = require("firebase-functions/v2/firestore");
+
+// Firestore 데이터베이스와 같은 지역이어야 해요
+const REGION = "asia-northeast3";
+// js/config.js 의 adminEmails, firestore.rules 와 같게 맞춰주세요
+const ADMIN_EMAILS = ["xtiansae@gmail.com", "ygap08@gmail.com"];
+
+initializeApp();
+setGlobalOptions({ region: REGION, maxInstances: 2, memory: "256MiB" });
+const db = getFirestore();
+
+const tableText = (o) => (o.table ? ` · ${o.table}번 테이블` : "");
+
+// 관리자 기기: admin 표시가 있고, 지금도 관리자 목록에 있는 계정의 기기만
+async function adminTokens() {
+  const snap = await db.collection("pushTokens").where("admin", "==", true).get();
+  const ok = new Map();
+  const out = [];
+  for (const d of snap.docs) {
+    const uid = d.get("uid");
+    if (!ok.has(uid)) {
+      try {
+        const u = await getAuth().getUser(uid);
+        ok.set(uid, !!u.email && u.emailVerified && ADMIN_EMAILS.includes(u.email.toLowerCase()));
+      } catch { ok.set(uid, false); }
+    }
+    if (ok.get(uid)) out.push(d.id);
+  }
+  return out;
+}
+
+async function userTokens(uid) {
+  const snap = await db.collection("pushTokens").where("uid", "==", uid).get();
+  return snap.docs.map((d) => d.id);
+}
+
+async function send(tokens, data) {
+  if (!tokens.length) return;
+  const res = await getMessaging().sendEachForMulticast({
+    tokens,
+    data, // 알림 표시는 앱의 서비스워커(sw.js)가 직접 함
+    webpush: { headers: { Urgency: "high", TTL: "1800" } },
+  });
+  // 앱을 지웠거나 알림을 끈 기기는 정리
+  const dead = [];
+  res.responses.forEach((r, i) => {
+    const code = r.error?.code || "";
+    if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token" || code === "messaging/invalid-argument") dead.push(tokens[i]);
+  });
+  await Promise.all(dead.map((t) => db.collection("pushTokens").doc(t).delete().catch(() => {})));
+}
+
+exports.notifyNewOrder = onDocumentCreated("orders/{oid}", async (event) => {
+  const o = event.data?.data();
+  if (!o) return;
+  await send(await adminTokens(), {
+    title: "🍸 새 주문",
+    body: `${o.cocktailName} ${o.qty}잔${tableText(o)} · ${o.name || "손님"}`,
+    url: "#/admin/orders",
+    tag: `order-${event.params.oid}`,
+    kind: "admin",
+  });
+});
+
+const CUSTOMER_MSG = {
+  making: (o) => ({ title: "만드는 중이에요", body: `${o.cocktailName} ${o.qty}잔을 만들고 있어요.` }),
+  done: (o) => ({ title: "준비됐어요! 🍸", body: `${o.cocktailName} ${o.qty}잔이 준비됐어요.` }),
+  canceled: (o) => ({ title: "주문이 취소됐어요", body: `${o.cocktailName} ${o.qty}잔 주문이 취소됐어요.` }),
+};
+
+exports.notifyOrderStatus = onDocumentUpdatedWithAuthContext("orders/{oid}", async (event) => {
+  const before = event.data?.before.data();
+  const after = event.data?.after.data();
+  if (!before || !after || before.status === after.status) return;
+  const oid = event.params.oid;
+  const byCustomer = event.authType === "app_user" && event.authId === after.uid;
+
+  if (byCustomer && after.status === "canceled") {
+    // 손님이 직접 취소 → 관리자에게
+    await send(await adminTokens(), {
+      title: "주문 취소",
+      body: `${after.cocktailName} ${after.qty}잔${tableText(after)} · ${after.name || "손님"}님이 취소했어요`,
+      url: "#/admin/orders",
+      tag: `order-${oid}`,
+      kind: "admin",
+    });
+    return;
+  }
+  const msg = CUSTOMER_MSG[after.status];
+  if (!msg || byCustomer) return;
+  await send(await userTokens(after.uid), { ...msg(after), url: "#/orders", tag: `my-${oid}`, kind: "customer" });
+});

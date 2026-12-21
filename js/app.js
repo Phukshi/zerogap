@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS } from "./store.js?v=21";
+import { createStore, DEFAULT_SETTINGS, pushInfo } from "./store.js?v=22";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -1145,9 +1145,37 @@ function alertNewOrders(list) {
   clearTimeout(alertNewOrders._t);
   alertNewOrders._t = setTimeout(() => bar.classList.remove("show"), 9000);
   // 다른 앱을 보고 있을 때(앱은 켜져 있음): 휴대폰 알림으로도 띄움
-  if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+  if (document.hidden && "Notification" in window && Notification.permission === "granted" && !pushInfo(store.mode).on) {
     navigator.serviceWorker?.ready.then((r) => r.showNotification("Bar-0갑 새 주문", { body: text, tag: "order", renotify: true, icon: "icons/icon-192.png", badge: "icons/icon-192.png", data: { url: "#/admin/orders" } })).catch(() => {});
   }
+}
+
+// 푸시 알림 켜기 카드 (관리자: 새 주문 / 손님: 내 주문 진행 상황)
+function pushCard(admin) {
+  const p = pushInfo(store.mode);
+  if (!p.ok && p.why === "off") return "";
+  const what = admin ? "새 주문이 오면" : "음료가 준비되면";
+  let body, btn = "";
+  if (p.ok && p.on) { body = `<b>푸시 알림 켜짐</b><span>앱을 닫아도 ${what} 이 기기로 알려드려요.</span>`; btn = `<button class="btn btn-sm" data-push="off">끄기</button>`; }
+  else if (p.ok) { body = `<b>앱을 닫아도 알림 받기</b><span>${what} 휴대폰 알림으로 알려드려요.</span>`; btn = `<button class="btn btn-sm btn-primary" data-push="on">켜기</button>`; }
+  else if (p.why === "install") body = `<b>아이폰은 홈 화면에 추가해야 알림이 와요</b><span>Safari 공유 버튼 → '홈 화면에 추가' 후, 홈 화면의 Bar-0갑 앱에서 켜주세요.</span>`;
+  else if (p.why === "denied") body = `<b>알림이 차단돼 있어요</b><span>휴대폰 설정 → 알림에서 Bar-0갑(또는 브라우저)을 허용해주세요.</span>`;
+  else body = `<b>이 브라우저는 푸시 알림을 지원하지 않아요</b><span>크롬이나 홈 화면에 추가한 앱에서 열어주세요.</span>`;
+  return `<div class="push-card ${p.ok && p.on ? "on" : ""}" id="pushCard"><span class="pc-ic">🔔</span><div class="pc-txt">${body}</div>${btn}</div>`;
+}
+function bindPushCard(admin) {
+  const box = $("#pushCard");
+  box?.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-push]");
+    if (!b) return;
+    b.disabled = true; b.textContent = "잠시만요…";
+    try {
+      if (b.dataset.push === "on") { await store.enablePush(); toast("푸시 알림을 켰어요"); }
+      else { await store.disablePush(); toast("푸시 알림을 껐어요"); }
+    } catch (err) { toast(err.message); }
+    box.outerHTML = pushCard(admin);
+    bindPushCard(admin);
+  });
 }
 
 // 주문 시트
@@ -1205,6 +1233,7 @@ async function viewMyOrders() {
   await getAll();
   setView(`
     <div class="page-head"><h1>내 주문<em>orders</em></h1></div>
+    ${pushCard(false)}
     <div id="myOrders"><div class="empty" style="border:0">불러오는 중…</div></div>`);
   const draw = () => {
     const box = $("#myOrders");
@@ -1239,6 +1268,7 @@ async function viewMyOrders() {
   draw();
   orders.subs.add(draw);
   viewCleanup = () => orders.subs.delete(draw);
+  bindPushCard(false);
   $("#myOrders").addEventListener("click", async (e) => {
     const cx = e.target.closest("[data-cancel]");
     if (cx) {
@@ -1278,10 +1308,11 @@ async function viewAdminOrders() {
     <div class="o-tools">
       <button class="o-tool ${soundOn() ? "on" : ""}" id="soundBtn"><span class="dot"></span>알림 소리</button>
       <button class="o-tool ${wakeLock ? "on" : ""}" id="wakeBtn" ${"wakeLock" in navigator ? "" : "hidden"}><span class="dot"></span>화면 켜두기</button>
-      ${notifSupported ? `<button class="o-tool ${Notification.permission === "granted" ? "on" : ""}" id="notiBtn"><span class="dot"></span>다른 앱 볼 때도 알림</button>` : ""}
+      ${notifSupported && !pushInfo(store.mode).ok ? `<button class="o-tool ${Notification.permission === "granted" ? "on" : ""}" id="notiBtn"><span class="dot"></span>다른 앱 볼 때도 알림</button>` : ""}
       <button class="o-tool" id="testBtn">소리 시험</button>
     </div>
-    <p class="small muted o-hint">이 화면(또는 Bar-0갑 앱)이 켜져 있는 동안 새 주문이 오면 소리·진동·배너로 알려요. 휴대폰 화면이 꺼지면 알림이 오지 않으니 '화면 켜두기'를 켜 두세요.</p>
+    <p class="small muted o-hint">앱이 켜져 있는 동안 새 주문이 오면 소리·진동·배너로 알려요.${pushInfo(store.mode).ok ? " 푸시 알림을 켜 두면 앱을 닫거나 화면이 꺼져도 알림이 와요." : " 휴대폰 화면이 꺼지면 알림이 오지 않으니 '화면 켜두기'를 켜 두세요."}</p>
+    ${pushCard(true)}
     <div class="seg seg-3 o-tabs" id="oTabs">
       <button type="button" class="on" data-t="live">진행 중</button><button type="button" data-t="done">완료·취소</button><button type="button" data-t="all">전체</button>
     </div>
@@ -1355,6 +1386,7 @@ async function viewAdminOrders() {
     e.currentTarget.classList.toggle("on", on);
     if (on) { unlockAudio(); chime(1); }
   });
+  bindPushCard(true);
   $("#testBtn").addEventListener("click", () => { unlockAudio(); setTimeout(() => chime(2), 60); navigator.vibrate?.([200, 100, 200]); });
   $("#wakeBtn")?.addEventListener("click", () => { setWake.want = !wakeLock; setWake(!wakeLock); });
   $("#notiBtn")?.addEventListener("click", async (e) => {
@@ -1417,6 +1449,7 @@ async function route() {
   let first = true;
   store.onAuth(() => {
     startOrderWatch(); // 주문 실시간 구독 (관리자: 오늘 주문 · 손님: 내 주문)
+    store.refreshPush?.(); // 푸시 켠 기기면 토큰 갱신
     if (first) { first = false; return; }
     route(); // 로그인 상태가 바뀌면 현재 화면을 다시 그림
   });

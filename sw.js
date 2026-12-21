@@ -1,5 +1,5 @@
 // Bar-0갑 서비스워커: 앱 설치(PWA)와 빠른 재방문용 캐시
-const CACHE = "bar0gap-v2";
+const CACHE = "bar0gap-v3";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./data/menu.json"];
 
 self.addEventListener("install", (e) => {
@@ -36,5 +36,27 @@ self.addEventListener("notificationclick", (e) => {
     const c = cs.find((x) => x.url.startsWith(self.registration.scope));
     if (c) { c.navigate?.(url); return c.focus(); }
     return self.clients.openWindow(url);
+  }));
+});
+
+// 푸시 알림 (서버 functions/index.js 가 FCM으로 보냄) — 앱이 꺼져 있어도 옴
+self.addEventListener("push", (e) => {
+  let p = {};
+  try { p = e.data?.json() || {}; } catch {}
+  const d = p.data || p.notification || p;
+  const title = d.title || "Bar-0갑";
+  const ios = /iPhone|iPad|iPod/.test(self.navigator.userAgent);
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => {
+    // 앱을 보고 있는 중이면(안드로이드·PC) 앱 안 배너/알림으로 충분 — 아이폰은 항상 표시해야 함
+    if (!ios && cs.some((c) => c.visibilityState === "visible" && c.focused)) return;
+    return self.registration.showNotification(title, {
+      body: d.body || "",
+      tag: d.tag || "zg",
+      renotify: true,
+      icon: "icons/icon-192.png",
+      badge: "icons/icon-192.png",
+      vibrate: [200, 100, 200, 100, 300],
+      data: { url: d.url || "./" },
+    });
   }));
 });

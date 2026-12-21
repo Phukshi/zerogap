@@ -14,6 +14,9 @@ export const config = {
     messagingSenderId: "990856424677",
     appId: "1:990856424677:web:48eddbbe5fa31e7824780c",
   },
+  // 3) vapidKey: Firebase 콘솔 > 프로젝트 설정 > 클라우드 메시징 > 웹 푸시 인증서 의 '키 쌍'(공개 키).
+  //    비워두면 푸시 알림 버튼이 보이지 않아요 (앱 켜 둔 동안 알림은 그대로 동작).
+  vapidKey: "",
   adminEmails: [
     "xtiansae@gmail.com",
     "ygap08@gmail.com",

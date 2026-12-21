@@ -63,6 +63,21 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // 푸시 알림 받을 기기(토큰): 로그인한 사람이 자기 기기만 등록·삭제
+    //  - admin: true 는 관리자만 넣을 수 있음 (새 주문 알림 받는 기기)
+    //  - 읽기는 서버(Cloud Functions)만
+    match /pushTokens/{token} {
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'admin', 'ua', 'updatedAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.admin is bool
+        && (request.resource.data.admin == false || isAdmin())
+        && request.resource.data.ua is string && request.resource.data.ua.size() <= 200
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow read: if false;
+    }
+
     match /cocktails/{id} {
       allow read: if true;
       allow create, delete: if isAdmin();

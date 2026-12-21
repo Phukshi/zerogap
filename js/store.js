@@ -1,5 +1,5 @@
 // 데이터·로그인 계층. Firebase 설정이 있으면 Firebase, 없으면 브라우저 저장소(데모 모드)를 씁니다.
-import { config } from "./config.js?v=11";
+import { config } from "./config.js?v=12";
 
 const FB_VER = "10.14.1";
 const hasFirebase = !!(config.firebase && config.firebase.apiKey && config.firebase.projectId);
@@ -13,6 +13,20 @@ const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 // 주문 상태: new(접수됨) → making(만드는 중) → done(완료) / canceled(취소)
+
+// ── 푸시 알림(앱이 꺼져 있어도 오는 알림) 지원 여부 ──
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+export function pushInfo(mode) {
+  if (mode !== "firebase" || !config.vapidKey) return { ok: false, why: "off" };
+  if (location.protocol !== "https:" && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return { ok: false, why: "off" };
+  if (isIOS() && !isStandalone()) return { ok: false, why: "install" }; // 아이폰은 홈 화면에 추가한 앱에서만
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return { ok: false, why: "unsupported" };
+  if (Notification.permission === "denied") return { ok: false, why: "denied" };
+  let on = false; try { on = !!localStorage.getItem("zg_push") && Notification.permission === "granted"; } catch {}
+  return { ok: true, on };
+}
+
 export const ORDER_STATUS = ["new", "making", "done", "canceled"];
 // 주문 내용 정리 (화면에서 받은 값을 저장 형식으로)
 const cleanOrder = (o, user) => ({
@@ -55,6 +69,9 @@ function demoStore() {
 
   return {
     mode: "demo",
+    async enablePush() { throw new Error("데모 모드에서는 푸시 알림을 쓸 수 없어요."); },
+    async disablePush() {},
+    async refreshPush() {},
     async init() {
       if (!read(K.cocktails, null)) write(K.cocktails, await loadSeed());
       const users = read(K.users, []);
@@ -213,6 +230,36 @@ async function firebaseStore() {
   };
   const wrap = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { throw errMsg(e); } };
 
+  // 푸시: 이 기기의 FCM 토큰을 받아 pushTokens/{token} 에 저장(서버가 이 목록으로 보냄)
+  let M = null, messaging = null;
+  const msg = async () => {
+    if (!messaging) {
+      M = await import(`${base}/firebase-messaging.js`);
+      if (!(await M.isSupported())) throw new Error("이 브라우저는 푸시 알림을 지원하지 않아요.");
+      messaging = M.getMessaging(app);
+    }
+    return M;
+  };
+  const pushSave = async () => {
+    const m = await msg();
+    const reg = await navigator.serviceWorker.register("sw.js");
+    await navigator.serviceWorker.ready;
+    const token = await m.getToken(messaging, { vapidKey: config.vapidKey, serviceWorkerRegistration: reg });
+    if (!token) throw new Error("알림 등록에 실패했어요. 잠시 후 다시 시도해주세요.");
+    const old = localStorage.getItem("zg_push");
+    if (old && old !== token) await F.deleteDoc(F.doc(db, "pushTokens", old)).catch(() => {});
+    await F.setDoc(F.doc(db, "pushTokens", token), { uid: user.uid, admin: !!user.isAdmin, ua: navigator.userAgent.slice(0, 200), updatedAt: F.serverTimestamp() });
+    localStorage.setItem("zg_push", token);
+  };
+  const pushOff = async () => {
+    const token = localStorage.getItem("zg_push");
+    localStorage.removeItem("zg_push");
+    if (!token) return;
+    await F.deleteDoc(F.doc(db, "pushTokens", token)).catch(() => {});
+    try { const m = await msg(); await m.deleteToken(messaging); } catch {}
+  };
+
+
   return {
     mode: "firebase",
     async init() { await firstAuth; },
@@ -230,7 +277,7 @@ async function firebaseStore() {
       p.setCustomParameters({ prompt: "select_account" }); // 휴대폰에 로그인된 계정으로 자동 진입하지 않고 매번 계정 선택
       await A.signInWithPopup(auth, p);
     }),
-    signOut: wrap(async () => { await A.signOut(auth); }),
+    signOut: wrap(async () => { await pushOff().catch(() => {}); await A.signOut(auth); }),
 
     list: wrap(async () => {
       const snap = await F.getDocs(col);
@@ -291,6 +338,20 @@ async function firebaseStore() {
       });
     }),
     removeComment: wrap(async (id, cid) => { await F.deleteDoc(F.doc(db, "cocktails", id, "comments", cid)); }),
+
+
+    // ── 푸시 알림 ──
+    enablePush: wrap(async () => {
+      if (!user) throw new Error("로그인이 필요해요.");
+      // 권한 요청은 버튼을 누른 바로 그 순간에 해야 함(아이폰)
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") throw new Error(perm === "denied" ? "알림이 차단돼 있어요. 휴대폰 설정에서 이 앱의 알림을 허용해주세요." : "알림이 허용되지 않았어요.");
+      await pushSave();
+    }),
+    disablePush: wrap(async () => { await pushOff(); }),
+    refreshPush: async () => {
+      try { if (user && localStorage.getItem("zg_push") && Notification.permission === "granted") await pushSave(); } catch (e) { console.warn("푸시 갱신 실패", e); }
+    },
 
     // ── 주문 ── (실시간: 새 주문·상태 변경이 바로 화면에 반영)
     placeOrder: wrap(async (o) => {
