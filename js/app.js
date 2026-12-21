@@ -542,11 +542,13 @@ function setupTop10(byId, st, peekOn) {
   let cur = 0;
   const update = () => {
     const mid = track.scrollLeft + track.clientWidth / 2;
+    const step = cards.length > 1 ? cards[1].offsetLeft - cards[0].offsetLeft : cards[0].offsetWidth; // 카드 사이 간격(겹친 만큼 짧음)
     let best = 0, bestD = Infinity;
     cards.forEach((c, i) => {
-      const d = (c.offsetLeft + c.offsetWidth / 2 - mid) / c.offsetWidth; // 가운데로부터 카드 몇 장 거리
-      const a = Math.min(Math.abs(d), 1.4);
-      c.style.setProperty("--k", a.toFixed(3));
+      const d = Math.max(-2.2, Math.min(2.2, (c.offsetLeft + c.offsetWidth / 2 - mid) / step)); // 가운데로부터 카드 몇 장 거리 (왼쪽 −, 오른쪽 +)
+      c.style.setProperty("--d", d.toFixed(3));
+      c.style.setProperty("--k", Math.abs(d).toFixed(3));
+      c.style.zIndex = String(100 - Math.round(Math.abs(d) * 10));
       if (Math.abs(d) < bestD) { bestD = Math.abs(d); best = i; }
     });
     if (best !== cur || !dots[cur].classList.contains("on")) { cur = best; dots.forEach((b, i) => b.classList.toggle("on", i === cur)); }

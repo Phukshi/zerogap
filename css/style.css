@@ -726,3 +726,26 @@ body.intro-on { overflow: hidden; }
   .t10-rank { font-size: 46px; }
   .t10-info b { font-size: 15px; }
 }
+
+/* v15: TOP 10 겹쳐 보이는 부채꼴 — 가운데 카드가 크게 앞으로 */
+.t10-track { --w: 54%; gap: 0; padding-top: 22px; padding-bottom: 30px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); }
+.t10-card {
+  --d: 0; margin-right: calc(var(--w) * -0.42); /* 옆 카드와 42% 겹치게 */
+  transform-origin: 50% 110%;
+  transform: translateY(calc(var(--k) * 4%)) rotate(calc(var(--d) * 7deg)) scale(calc(1.06 - min(var(--k), 1.6) * .14));
+  opacity: calc(1 - min(var(--k), 2) * .22);
+  filter: brightness(calc(1 - min(var(--k), 1.5) * .3));
+  transition: transform .1s linear, opacity .1s linear, filter .1s linear;
+  box-shadow: 0 26px 50px -18px rgba(0,0,0,.95), 0 0 0 1px rgba(255,255,255,.04);
+}
+.t10-card:last-child { margin-right: 0; }
+.t10-card .t10-info, .t10-card .t10-rank { opacity: calc(1 - min(var(--k), 1) * .6); }
+@media (max-width: 760px) { .t10-track { --w: 56%; gap: 0; } }
+/* 끝 카드도 가운데까지 오도록 오른쪽 여백을 실제 칸으로 */
+.t10-track { padding-right: 0; }
+.t10-track::after { content: ""; flex: 0 0 calc((100% - var(--w)) / 2); }
+@media (max-width: 760px) { .t10-track { --w: 60%; } }
+/* 양쪽 여백을 padding 대신 같은 기준(트랙 폭)의 빈 칸으로 → 첫 카드·끝 카드 모두 정확히 가운데 */
+.t10-track { padding-left: 0; padding-right: 0; }
+.t10-track::before, .t10-track::after { content: ""; flex: 0 0 calc((100% - var(--w)) / 2); }
