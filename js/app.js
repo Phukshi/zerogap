@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS } from "./store.js?v=9";
+import { createStore, DEFAULT_SETTINGS } from "./store.js?v=11";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];

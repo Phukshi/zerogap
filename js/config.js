@@ -16,5 +16,6 @@ export const config = {
   },
   adminEmails: [
     "xtiansae@gmail.com",
+    "ygap08@gmail.com",
   ],
 };
