@@ -449,7 +449,7 @@ async function viewHome() {
   setView(`
     <section class="hero">
       <div class="hero-copy">
-      <span class="hero-eyebrow">Cocktail Menu · ${new Date().getFullYear()}</span>
+      <span class="hero-eyebrow">Cocktail Bar</span>
       <h1 class="hero-title" aria-label="Bar-0갑"><span class="zero-wrap"><span class="bar">Bar</span><span class="zero">0</span></span><span>갑</span><span class="en">zero gap</span></h1>
       <p class="hero-sub"><span class="hero-line">한잔.. 너와 나 사이 <b>거리 0(Zero)</b></span><span class="hero-line">오늘 기분에 맞는 한잔을 골라보세요!</span><span class="hero-hint">${adminTaps(st) ? "사진을 누르면 레시피가 바로 떠요" : peekOn ? "사진을 꾹 누르면 레시피가 바로 보여요" : "사진을 누르면 레시피가 열려요"}</span></p>
       <div class="hero-stats">
