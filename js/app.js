@@ -315,10 +315,10 @@ async function viewLogin(mode = "login") {
   };
   draw();
   window.scrollTo({ top: 0 });
-  playIntro();
 }
 
-// 로그인 화면 인트로: "한 잔.." → "너와 나 사이, 거리 0" → "Bar 0 gap" → "Bar-0갑"
+// 앱을 켜거나 처음 들어올 때 인트로: "한 잔.." → "너와 나 사이, 거리 0" → "Bar 0 gap" → "Bar-0갑"
+// (브라우저 탭·앱 실행마다 한 번. 로그인 여부와 상관없이 어느 화면으로 들어와도 재생)
 function playIntro() {
   const KEY = "zg_intro";
   try { if (sessionStorage.getItem(KEY)) return; sessionStorage.setItem(KEY, "1"); } catch {}
@@ -914,6 +914,7 @@ async function route() {
 }
 
 (async function boot() {
+  playIntro(); // 데이터를 불러오는 동안 인트로가 먼저 화면을 덮음
   setView(`<div class="empty" style="border:0">Bar-0갑 여는 중…</div>`);
   store = await createStore();
   await store.init();
