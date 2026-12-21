@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS, pushInfo } from "./store.js?v=26";
+import { createStore, DEFAULT_SETTINGS, pushInfo } from "./store.js?v=27";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -1157,6 +1157,11 @@ function pushCard(admin) {
   const what = admin ? "새 주문이 오면" : "음료가 준비되면";
   let body, btn = "";
   if (p.ok && p.on) { body = `<b>푸시 알림 켜짐</b><span>앱을 닫아도 ${what} 이 기기로 알려드려요.</span>`; btn = `<button class="btn btn-sm" data-push="off">끄기</button>`; }
+  else if (p.ok && /SamsungBrowser/i.test(navigator.userAgent)) {
+    // 삼성 인터넷은 알림 허용 창이 뜨지 않는 경우가 많아 크롬으로 안내
+    body = `<b>삼성 인터넷에서는 알림이 잘 안 켜져요</b><span>크롬에서 열어 켜주세요. (크롬 ⋮ → '홈 화면에 추가'로 앱 설치도 가능)</span>`;
+    btn = `<a class="btn btn-sm btn-primary" href="intent://${location.host}${location.pathname}#Intent;scheme=https;package=com.android.chrome;end">크롬으로 열기</a><button class="btn btn-sm" data-push="on">켜기</button>`;
+  }
   else if (p.ok) { body = `<b>앱을 닫아도 알림 받기</b><span>${what} 휴대폰 알림으로 알려드려요.</span>`; btn = `<button class="btn btn-sm btn-primary" data-push="on">켜기</button>`; }
   else if (p.why === "install") body = `<b>아이폰은 홈 화면에 추가해야 알림이 와요</b><span>Safari 공유 버튼 → '홈 화면에 추가' 후, 홈 화면의 Bar-0갑 앱에서 켜주세요.</span>`;
   else if (p.why === "inapp") {
