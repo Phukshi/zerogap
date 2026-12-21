@@ -137,3 +137,37 @@ exports.testPush = onCall(async (req) => {
   await send(tokens, { title: "🔔 테스트 알림", body: "이 알림이 보이면 푸시가 잘 오는 거예요!", url: "#/", tag: "test", kind: "test" });
   return { tokens: tokens.length };
 });
+
+// 관리자 화면 '회원 목록' — 가입·로그인 시각 + 주문 수 (관리자만)
+exports.listMembers = onCall(async (req) => {
+  const t = req.auth?.token;
+  if (!t || !t.email_verified || !ADMIN_EMAILS.includes(String(t.email || "").toLowerCase())) {
+    throw new HttpsError("permission-denied", "관리자만 볼 수 있어요.");
+  }
+  const users = [];
+  let page;
+  do { const r = await getAuth().listUsers(1000, page); users.push(...r.users); page = r.pageToken; } while (page);
+  const agg = {};
+  const snap = await db.collection("orders").select("uid", "qty", "status", "createdAt").get();
+  snap.forEach((d) => {
+    const o = d.data();
+    if (!o.uid || o.status === "canceled") return;
+    const a = (agg[o.uid] ||= { orders: 0, cups: 0, lastOrder: 0 });
+    a.orders += 1; a.cups += o.qty || 0;
+    const ms = o.createdAt?.toMillis?.() || 0;
+    if (ms > a.lastOrder) a.lastOrder = ms;
+  });
+  const ms = (s) => (s ? Date.parse(s) || 0 : 0);
+  const members = users.map((u) => {
+    const email = (u.email || "").toLowerCase();
+    return {
+      uid: u.uid, email: u.email || "", name: u.displayName || "",
+      provider: u.providerData[0]?.providerId || "password",
+      admin: ADMIN_EMAILS.includes(email), disabled: !!u.disabled,
+      createdAt: ms(u.metadata.creationTime), lastSignIn: ms(u.metadata.lastSignInTime), lastSeen: ms(u.metadata.lastRefreshTime),
+      orders: 0, cups: 0, lastOrder: 0, ...(agg[u.uid] || {}),
+    };
+  });
+  logger.info("listMembers", { by: t.email, count: members.length });
+  return { members };
+});

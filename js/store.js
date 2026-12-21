@@ -87,6 +87,17 @@ function demoStore() {
     async enablePush() { throw new Error("데모 모드에서는 푸시 알림을 쓸 수 없어요."); },
     async disablePush() {},
     async testPush() { return { tokens: 0 }; },
+    async listMembers() {
+      if (!user?.isAdmin) throw new Error("관리자만 볼 수 있어요.");
+      const agg = {};
+      for (const o of read(K.orders, [])) {
+        if (o.status === "canceled") continue;
+        const a = (agg[o.uid] ||= { orders: 0, cups: 0, lastOrder: 0 });
+        a.orders++; a.cups += o.qty; a.lastOrder = Math.max(a.lastOrder, o.createdAt);
+      }
+      return read(K.users, []).map((u) => ({ uid: u.uid, email: u.email, name: u.name, provider: "password", admin: !!u.isAdmin, disabled: false,
+        createdAt: u.createdAt || 0, lastSignIn: u.lastLoginAt || 0, lastSeen: u.lastLoginAt || 0, orders: 0, cups: 0, lastOrder: 0, ...(agg[u.uid] || {}) }));
+    },
     async orderStats() {
       const daily = {};
       for (const o of read(K.orders, [])) {
@@ -112,13 +123,14 @@ function demoStore() {
     async signIn(email, pw) {
       const u = read(K.users, []).find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
       if (!u || u.pw !== (await hash(pw))) throw new Error("이메일 또는 비밀번호가 맞지 않아요.");
+      const all = read(K.users, []); const me = all.find((x) => x.uid === u.uid); me.lastLoginAt = Date.now(); write(K.users, all);
       write(K.session, u.uid); user = publicUser(u); emit();
     },
     async signUp(name, email, pw) {
       const users = read(K.users, []);
       if (users.some((x) => x.email.toLowerCase() === email.trim().toLowerCase())) throw new Error("이미 가입된 이메일이에요.");
       if (pw.length < 6) throw new Error("비밀번호는 6자 이상이어야 해요.");
-      const u = { uid: uid(), name: name.trim(), email: email.trim(), pw: await hash(pw), isAdmin: false };
+      const u = { uid: uid(), name: name.trim(), email: email.trim(), pw: await hash(pw), isAdmin: false, createdAt: Date.now(), lastLoginAt: Date.now() };
       users.push(u); write(K.users, users); write(K.session, u.uid); user = publicUser(u); emit();
     },
     async signInGoogle() { throw new Error("Google 로그인은 Firebase 연결 후 사용할 수 있어요."); },
@@ -398,6 +410,11 @@ async function firebaseStore() {
       try { const d = await F.getDoc(F.doc(db, "stats", "orders")); return sumRecent(d.exists() ? d.data() : {}); }
       catch (e) { console.warn("주문 집계를 못 읽었어요", e); return {}; }
     },
+    listMembers: wrap(async () => {
+      const Fn = await import(`${base}/firebase-functions.js`);
+      const r = await Fn.httpsCallable(Fn.getFunctions(app, "asia-northeast3"), "listMembers", { timeout: 30000 })();
+      return r.data.members;
+    }),
     testPush: wrap(async () => {
       const Fn = await import(`${base}/firebase-functions.js`);
       const r = await Fn.httpsCallable(Fn.getFunctions(app, "asia-northeast3"), "testPush", { timeout: 30000 })();

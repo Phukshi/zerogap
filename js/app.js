@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS, pushInfo, TOP_DAYS } from "./store.js?v=31";
+import { createStore, DEFAULT_SETTINGS, pushInfo, TOP_DAYS } from "./store.js?v=32";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -719,6 +719,66 @@ function adminGuard() {
   return false;
 }
 
+// ── 관리자: 회원 목록 ──
+async function viewMembers() {
+  if (!adminGuard()) return;
+  let sort = "seen", q = "", list = null;
+  const when = (ms) => {
+    if (!ms) return "-";
+    const d = new Date(ms), now = new Date();
+    const t = hhmm(ms);
+    if (d.toDateString() === now.toDateString()) return `오늘 ${t}`;
+    if (new Date(now - 86400000).toDateString() === d.toDateString()) return `어제 ${t}`;
+    return `${d.getFullYear() !== now.getFullYear() ? d.getFullYear() + "." : ""}${d.getMonth() + 1}/${d.getDate()} ${t}`;
+  };
+  const PROV = { "google.com": "구글", password: "이메일", "apple.com": "애플" };
+  setView(`
+    <a class="back" href="#/admin">${ICON.back} 메뉴 관리</a>
+    <div class="page-head">
+      <h1>회원 목록<em>members</em></h1>
+      <p class="muted small" style="margin:0;width:100%" id="mSum">불러오는 중…</p>
+    </div>
+    <div class="o-stats" id="mStats"></div>
+    <div class="toolbar" style="position:static;background:none;padding:0;margin:0 0 10px">
+      <label class="search">${ICON.search}<input class="input" id="mq" type="search" placeholder="이름·이메일 검색"></label>
+    </div>
+    <div class="o-period" id="mSort">
+      ${[["seen", "최근 접속순"], ["new", "최근 가입순"], ["orders", "주문 많은 순"], ["name", "이름순"]].map(([k, l]) => `<button type="button" data-s="${k}" class="${k === sort ? "on" : ""}">${l}</button>`).join("")}
+    </div>
+    <div id="mList" class="mlist"></div>
+    <p class="small muted" style="margin-top:14px">'최근 접속'은 앱을 열어 둔 상태로 마지막으로 활동한 시각(약 1시간 단위)이에요. 로그인 없이 둘러본 손님은 목록에 없어요.</p>`);
+  const draw = () => {
+    const box = $("#mList");
+    if (!box || !list) return;
+    const now = Date.now(), DAY = 86400000;
+    const seen = (m) => Math.max(m.lastSeen, m.lastSignIn);
+    $("#mStats").innerHTML = [["전체 회원", list.length, "sum"], ["오늘 접속", list.filter((m) => seen(m) >= bizStart()).length, "making"], ["7일 내 접속", list.filter((m) => seen(m) >= now - 7 * DAY).length, "done"], ["오늘 가입", list.filter((m) => m.createdAt >= bizStart()).length, "new"]]
+      .map(([l, n, k]) => `<div class="o-stat st-${k}"><b>${n}</b><span>${l}</span></div>`).join("");
+    const k = q.trim().toLowerCase();
+    const rows = list.filter((m) => !k || (m.name + " " + m.email).toLowerCase().includes(k)).sort((a, b) =>
+      sort === "new" ? b.createdAt - a.createdAt : sort === "orders" ? b.cups - a.cups || seen(b) - seen(a) : sort === "name" ? (a.name || a.email).localeCompare(b.name || b.email, "ko") : seen(b) - seen(a));
+    $("#mSum").textContent = `${list.length}명 · ${k ? `검색 결과 ${rows.length}명` : "Firebase 로그인 기록 기준"}`;
+    box.innerHTML = rows.length ? rows.map((m) => `
+      <div class="mcard${m.disabled ? " off" : ""}">
+        <span class="m-av">${esc((m.name || m.email || "?").trim().charAt(0).toUpperCase())}</span>
+        <div class="m-body">
+          <div class="m-top"><b>${esc(m.name || "(이름 없음)")}</b>${m.admin ? `<span class="m-tag adm">관리자</span>` : ""}<span class="m-tag">${PROV[m.provider] || esc(m.provider)}</span>${m.disabled ? `<span class="m-tag">정지</span>` : ""}</div>
+          <div class="m-mail">${esc(m.email)}</div>
+          <dl class="m-meta">
+            <div><dt>최근 접속</dt><dd>${when(seen(m))} <small>(${timeAgo(seen(m))})</small></dd></div>
+            <div><dt>마지막 로그인</dt><dd>${when(m.lastSignIn)}</dd></div>
+            <div><dt>가입</dt><dd>${when(m.createdAt)}</dd></div>
+            <div><dt>주문</dt><dd>${m.orders ? `${m.orders}건 · ${m.cups}잔 <small>(최근 ${when(m.lastOrder)})</small>` : "없음"}</dd></div>
+          </dl>
+        </div>
+      </div>`).join("") : `<div class="empty">${k ? "검색 결과가 없어요." : "아직 가입한 회원이 없어요."}</div>`;
+  };
+  $("#mSort").addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (!b) return; sort = b.dataset.s; $$("#mSort button").forEach((x) => x.classList.toggle("on", x === b)); draw(); });
+  $("#mq").addEventListener("input", (e) => { q = e.target.value; draw(); });
+  try { list = await store.listMembers(); draw(); }
+  catch (e) { const b = $("#mList"); if (b) { b.innerHTML = `<div class="empty">회원 목록을 불러오지 못했어요.<br><small class="muted">${esc(e.message)}</small></div>`; $("#mSum").textContent = ""; } }
+}
+
 async function viewAdmin() {
   if (!adminGuard()) return;
   const [all, st] = await Promise.all([getAll(true), getSettings(true)]);
@@ -729,6 +789,7 @@ async function viewAdmin() {
       <div class="actions">
         <a class="btn btn-primary" href="#/admin/new">${ICON.camera} 새 메뉴 추가</a>
         <a class="btn" href="qr.html">${ICON.qr} QR 출력</a>
+        <a class="btn" href="#/admin/members">👥 회원 목록</a>
       </div>
     </div>
     ${all.length === 0 ? `
@@ -1523,7 +1584,7 @@ async function route() {
   // 첫 방문(로그인도, 둘러보기 선택도 안 한 상태)이면 메인 대신 로그인 화면을 먼저 보여줌
   if ((h === "/" || h === "") && !store.user && !isGuest()) { history.replaceState(null, "", "#/login"); return route(); }
   document.body.classList.remove("gate");
-  document.body.classList.toggle("editing", h.startsWith("/admin/") && h !== "/admin/orders");
+  document.body.classList.toggle("editing", h.startsWith("/admin/") && h !== "/admin/orders" && h !== "/admin/members");
   renderNav();
   try {
     let m;
@@ -1531,6 +1592,7 @@ async function route() {
     else if ((m = h.match(/^\/c\/(.+)$/))) await viewDetail(m[1]);
     else if (h === "/admin") await viewAdmin();
     else if (h === "/admin/orders") await viewAdminOrders();
+    else if (h === "/admin/members") await viewMembers();
     else if (h === "/orders") await viewMyOrders();
     else if (h === "/admin/new") await viewEditor(null);
     else if ((m = h.match(/^\/admin\/edit\/(.+)$/))) await viewEditor(m[1]);

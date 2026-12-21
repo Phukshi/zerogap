@@ -875,3 +875,20 @@ body.intro-on { overflow: hidden; }
 .o-custom .input { flex: 1; min-width: 0; padding: 9px 10px; font-size: 14px; color-scheme: dark; }
 .o-custom span { color: var(--dim); }
 .o-custom .btn { flex: none; }
+
+/* v32: 회원 목록 */
+.mlist { display: grid; gap: 10px; }
+.mcard { display: flex; gap: 12px; padding: 14px; border-radius: 18px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09); }
+.mcard.off { opacity: .55; }
+.m-av { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 17px; color: #fff; background: var(--grad); }
+.m-body { flex: 1; min-width: 0; }
+.m-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.m-top b { font-size: 16px; }
+.m-tag { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; color: var(--dim); border: 1px solid rgba(255,255,255,.15); }
+.m-tag.adm { color: #fff; background: var(--grad); border-color: transparent; }
+.m-mail { font-size: 13px; color: var(--dim); overflow-wrap: anywhere; margin: 2px 0 8px; }
+.m-meta { display: grid; gap: 3px; margin: 0; font-size: 13px; }
+.m-meta div { display: flex; gap: 8px; }
+.m-meta dt { flex: none; width: 76px; color: var(--dim); }
+.m-meta dd { margin: 0; min-width: 0; }
+.m-meta small { color: var(--dim); }
