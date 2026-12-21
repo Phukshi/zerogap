@@ -1,0 +1,229 @@
+// 데이터·로그인 계층. Firebase 설정이 있으면 Firebase, 없으면 브라우저 저장소(데모 모드)를 씁니다.
+import { config } from "./config.js";
+
+const FB_VER = "10.14.1";
+const hasFirebase = !!(config.firebase && config.firebase.apiKey && config.firebase.projectId);
+const adminSet = new Set((config.adminEmails || []).map((e) => e.trim().toLowerCase()));
+
+async function loadSeed() {
+  const res = await fetch("data/menu.json", { cache: "no-cache" });
+  return res.json();
+}
+const byOrder = (a, b) => (a.order ?? 0) - (b.order ?? 0);
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+
+// ───────────────────────── 데모 모드 ─────────────────────────
+function demoStore() {
+  const K = { cocktails: "zg_cocktails", users: "zg_users", session: "zg_session", comments: "zg_comments" };
+  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const write = (k, v) => {
+    try { localStorage.setItem(k, JSON.stringify(v)); }
+    catch { throw new Error("브라우저 저장 공간이 가득 찼어요. 사진 수를 줄이거나 Firebase를 연결해주세요."); }
+  };
+  async function hash(s) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("zerogap:" + s));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  let listeners = [];
+  let user = null;
+  const emit = () => listeners.forEach((f) => f(user));
+  const publicUser = (u) => u && { uid: u.uid, name: u.name, email: u.email, isAdmin: !!u.isAdmin };
+
+  return {
+    mode: "demo",
+    async init() {
+      if (!read(K.cocktails, null)) write(K.cocktails, await loadSeed());
+      const users = read(K.users, []);
+      if (!users.some((u) => u.isAdmin)) {
+        users.push({ uid: "admin", name: "관리자", email: "admin@zerogap.demo", pw: await hash("zerogap1234"), isAdmin: true });
+        write(K.users, users);
+      }
+      const s = read(K.session, null);
+      user = publicUser(read(K.users, []).find((u) => u.uid === s));
+    },
+    onAuth(f) { listeners.push(f); f(user); },
+    get user() { return user; },
+    async signIn(email, pw) {
+      const u = read(K.users, []).find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
+      if (!u || u.pw !== (await hash(pw))) throw new Error("이메일 또는 비밀번호가 맞지 않아요.");
+      write(K.session, u.uid); user = publicUser(u); emit();
+    },
+    async signUp(name, email, pw) {
+      const users = read(K.users, []);
+      if (users.some((x) => x.email.toLowerCase() === email.trim().toLowerCase())) throw new Error("이미 가입된 이메일이에요.");
+      if (pw.length < 6) throw new Error("비밀번호는 6자 이상이어야 해요.");
+      const u = { uid: uid(), name: name.trim(), email: email.trim(), pw: await hash(pw), isAdmin: false };
+      users.push(u); write(K.users, users); write(K.session, u.uid); user = publicUser(u); emit();
+    },
+    async signInGoogle() { throw new Error("Google 로그인은 Firebase 연결 후 사용할 수 있어요."); },
+    async signOut() { localStorage.removeItem(K.session); user = null; emit(); },
+
+    async list() { return read(K.cocktails, []).sort(byOrder); },
+    async get(id) { return read(K.cocktails, []).find((c) => c.id === id) || null; },
+    async save(data) {
+      const all = read(K.cocktails, []);
+      if (!user?.isAdmin) throw new Error("관리자만 저장할 수 있어요.");
+      if (data.id) {
+        const i = all.findIndex((c) => c.id === data.id);
+        all[i] = { ...all[i], ...data, updatedAt: Date.now() };
+      } else {
+        data = { ...data, id: "c" + uid(), likes: [], order: Math.max(0, ...all.map((c) => c.order || 0)) + 1, createdAt: Date.now() };
+        all.push(data);
+      }
+      write(K.cocktails, all);
+      return data.id;
+    },
+    async remove(id) {
+      if (!user?.isAdmin) throw new Error("관리자만 삭제할 수 있어요.");
+      write(K.cocktails, read(K.cocktails, []).filter((c) => c.id !== id));
+    },
+    async resetToSeed() {
+      const seed = await loadSeed();
+      const ids = new Set(seed.map((c) => c.id));
+      write(K.cocktails, [...seed, ...read(K.cocktails, []).filter((c) => !ids.has(c.id))]);
+    },
+    async toggleLike(id) {
+      if (!user) throw new Error("로그인이 필요해요.");
+      const all = read(K.cocktails, []);
+      const c = all.find((x) => x.id === id);
+      c.likes = c.likes || [];
+      const on = !c.likes.includes(user.uid);
+      c.likes = on ? [...c.likes, user.uid] : c.likes.filter((u) => u !== user.uid);
+      write(K.cocktails, all);
+      return c.likes;
+    },
+    async comments(id) {
+      return (read(K.comments, {})[id] || []).sort((a, b) => b.createdAt - a.createdAt);
+    },
+    async addComment(id, text) {
+      if (!user) throw new Error("로그인이 필요해요.");
+      const all = read(K.comments, {});
+      (all[id] = all[id] || []).push({ id: uid(), uid: user.uid, name: user.name, text, createdAt: Date.now() });
+      write(K.comments, all);
+    },
+    async removeComment(id, cid) {
+      const all = read(K.comments, {});
+      all[id] = (all[id] || []).filter((c) => !(c.id === cid && (user?.isAdmin || c.uid === user?.uid)));
+      write(K.comments, all);
+    },
+  };
+}
+
+// ───────────────────────── Firebase 모드 ─────────────────────────
+async function firebaseStore() {
+  const base = `https://www.gstatic.com/firebasejs/${FB_VER}`;
+  const [{ initializeApp }, A, F] = await Promise.all([
+    import(`${base}/firebase-app.js`),
+    import(`${base}/firebase-auth.js`),
+    import(`${base}/firebase-firestore.js`),
+  ]);
+  const app = initializeApp(config.firebase);
+  const auth = A.getAuth(app);
+  const db = F.getFirestore(app);
+  const col = F.collection(db, "cocktails");
+  let user = null;
+  let listeners = [];
+  let ready;
+  const firstAuth = new Promise((r) => (ready = r));
+
+  const toUser = (u) => u && {
+    uid: u.uid,
+    name: u.displayName || (u.email || "").split("@")[0],
+    email: u.email,
+    isAdmin: !!u.email && u.emailVerified && adminSet.has(u.email.toLowerCase()),
+    emailVerified: u.emailVerified,
+  };
+  A.onAuthStateChanged(auth, (u) => { user = toUser(u); listeners.forEach((f) => f(user)); ready(); });
+
+  const errMsg = (e) => {
+    const m = {
+      "auth/invalid-credential": "이메일 또는 비밀번호가 맞지 않아요.",
+      "auth/wrong-password": "이메일 또는 비밀번호가 맞지 않아요.",
+      "auth/user-not-found": "가입되지 않은 이메일이에요.",
+      "auth/email-already-in-use": "이미 가입된 이메일이에요.",
+      "auth/weak-password": "비밀번호는 6자 이상이어야 해요.",
+      "auth/invalid-email": "이메일 형식을 확인해주세요.",
+      "auth/popup-closed-by-user": "로그인 창이 닫혔어요.",
+      "auth/unauthorized-domain": "Firebase 콘솔에서 이 도메인을 승인된 도메인에 추가해주세요.",
+      "permission-denied": "권한이 없어요.",
+    };
+    return new Error(m[e.code] || e.message);
+  };
+  const wrap = (fn) => async (...a) => { try { return await fn(...a); } catch (e) { throw errMsg(e); } };
+
+  return {
+    mode: "firebase",
+    async init() { await firstAuth; },
+    onAuth(f) { listeners.push(f); f(user); },
+    get user() { return user; },
+    signIn: wrap(async (email, pw) => { await A.signInWithEmailAndPassword(auth, email.trim(), pw); }),
+    signUp: wrap(async (name, email, pw) => {
+      const cred = await A.createUserWithEmailAndPassword(auth, email.trim(), pw);
+      await A.updateProfile(cred.user, { displayName: name.trim() });
+      try { await A.sendEmailVerification(cred.user); } catch {}
+      user = toUser(cred.user); listeners.forEach((f) => f(user));
+    }),
+    signInGoogle: wrap(async () => { await A.signInWithPopup(auth, new A.GoogleAuthProvider()); }),
+    signOut: wrap(async () => { await A.signOut(auth); }),
+
+    list: wrap(async () => {
+      const snap = await F.getDocs(col);
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort(byOrder);
+    }),
+    get: wrap(async (id) => {
+      const d = await F.getDoc(F.doc(col, id));
+      return d.exists() ? { id: d.id, ...d.data() } : null;
+    }),
+    save: wrap(async (data) => {
+      const { id, ...rest } = data;
+      if (id) {
+        await F.updateDoc(F.doc(col, id), { ...rest, updatedAt: F.serverTimestamp() });
+        return id;
+      }
+      const snap = await F.getDocs(col);
+      const order = Math.max(0, ...snap.docs.map((d) => d.data().order || 0)) + 1;
+      const ref = await F.addDoc(col, { ...rest, likes: [], order, createdAt: F.serverTimestamp() });
+      return ref.id;
+    }),
+    remove: wrap(async (id) => { await F.deleteDoc(F.doc(col, id)); }),
+    resetToSeed: wrap(async () => {
+      const seed = await loadSeed();
+      for (let i = 0; i < seed.length; i += 400) {
+        const batch = F.writeBatch(db);
+        seed.slice(i, i + 400).forEach(({ id, ...c }) => batch.set(F.doc(col, id), { ...c, likes: [] }));
+        await batch.commit();
+      }
+    }),
+    toggleLike: wrap(async (id) => {
+      if (!user) throw new Error("로그인이 필요해요.");
+      const ref = F.doc(col, id);
+      const cur = (await F.getDoc(ref)).data().likes || [];
+      const on = !cur.includes(user.uid);
+      await F.updateDoc(ref, { likes: on ? F.arrayUnion(user.uid) : F.arrayRemove(user.uid) });
+      return on ? [...cur, user.uid] : cur.filter((u) => u !== user.uid);
+    }),
+    comments: wrap(async (id) => {
+      const q = F.query(F.collection(db, "cocktails", id, "comments"), F.orderBy("createdAt", "desc"), F.limit(100));
+      const snap = await F.getDocs(q);
+      return snap.docs.map((d) => {
+        const v = d.data();
+        return { id: d.id, ...v, createdAt: v.createdAt?.toMillis?.() || Date.now() };
+      });
+    }),
+    addComment: wrap(async (id, text) => {
+      if (!user) throw new Error("로그인이 필요해요.");
+      await F.addDoc(F.collection(db, "cocktails", id, "comments"), {
+        uid: user.uid, name: user.name, text, createdAt: F.serverTimestamp(),
+      });
+    }),
+    removeComment: wrap(async (id, cid) => { await F.deleteDoc(F.doc(db, "cocktails", id, "comments", cid)); }),
+  };
+}
+
+export async function createStore() {
+  if (hasFirebase) {
+    try { return await firebaseStore(); }
+    catch (e) { console.error("Firebase 초기화 실패, 데모 모드로 전환", e); }
+  }
+  return demoStore();
+}

@@ -1,0 +1,662 @@
+import { createStore } from "./store.js";
+
+// ───────────────────────── 상수 ─────────────────────────
+const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
+const METHODS = ["빌드", "셰이크", "스터", "블렌드", "플로트", "샷"];
+const GLASSES = ["하이볼", "락", "마티니", "쿠프", "콜린스", "머그", "샷", "와인", "기타"];
+const AMOUNT_CHIPS = ["15 ml", "30 ml", "45 ml", "60 ml", "가득", "반개", "1 dash", "1 티스푼", "약간"];
+const STEP_TEMPLATES = [
+  "잔에 얼음을 가득 채운다",
+  "셰이커에 얼음과 재료를 넣고 10초간 강하게 흔든다",
+  "믹싱글라스에 얼음과 재료를 넣고 20초간 젓는다",
+  "차갑게 칠링한 잔에 걸러 따른다",
+  "탄산을 천천히 채우고 바스푼으로 가볍게 한 번 젓는다",
+  "가니시를 올려 완성한다",
+];
+
+const ICON = {
+  heart: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
+  heartSm: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
+  search: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
+  back: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+  share: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4"/><path d="M12 2v13"/></svg>',
+  camera: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>',
+  image: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>',
+  up: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 15l-6-6-6 6"/></svg>',
+  down: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>',
+  x: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  logout: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>',
+  google: '<svg width="18" height="18" viewBox="0 0 48 48"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>',
+};
+
+// ───────────────────────── 유틸 ─────────────────────────
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s = "") => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const initial = (n = "?") => esc((n.trim()[0] || "?").toUpperCase());
+const app = $("#app");
+let store;
+let cache = null; // 칵테일 목록 캐시
+let filter = { cat: "전체", q: "" };
+
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.remove("show"), 2400);
+}
+function timeAgo(ms) {
+  const s = (Date.now() - ms) / 1000;
+  if (s < 60) return "방금";
+  if (s < 3600) return `${Math.floor(s / 60)}분 전`;
+  if (s < 86400) return `${Math.floor(s / 3600)}시간 전`;
+  if (s < 86400 * 7) return `${Math.floor(s / 86400)}일 전`;
+  return new Date(ms).toLocaleDateString("ko-KR");
+}
+async function getAll(force = false) {
+  if (!cache || force) cache = await store.list();
+  return cache;
+}
+function setView(html) {
+  app.innerHTML = html;
+  app.classList.remove("view-enter");
+  void app.offsetWidth;
+  app.classList.add("view-enter");
+}
+
+// ───────────────────────── 네비게이션 ─────────────────────────
+function renderNav() {
+  const u = store.user;
+  const route = location.hash || "#/";
+  $("#navLinks").innerHTML = `
+    <a href="#/" class="${route === "#/" || route.startsWith("#/c/") ? "on" : ""}">메뉴</a>
+    ${u?.isAdmin ? `<a href="#/admin" class="${route.startsWith("#/admin") ? "on" : ""}">관리자</a>` : ""}
+    ${u
+      ? `<button class="user-chip" id="userChip" title="${esc(u.email || "")}"><span class="avatar">${initial(u.name)}</span><span class="hide-sm">${esc(u.name)}</span>${u.isAdmin ? '<span class="badge-admin hide-sm">ADMIN</span>' : ""}</button>
+         <button id="logoutBtn" aria-label="로그아웃" title="로그아웃">${ICON.logout}</button>`
+      : `<button class="btn btn-primary btn-sm" id="loginBtn">로그인</button>`}
+  `;
+  $("#loginBtn")?.addEventListener("click", () => openAuth());
+  $("#logoutBtn")?.addEventListener("click", async () => { await store.signOut(); toast("로그아웃했어요"); });
+}
+
+// ───────────────────────── 로그인/회원가입 ─────────────────────────
+function openAuth(mode = "login") {
+  const dlg = $("#authDialog");
+  const isDemo = store.mode === "demo";
+  const draw = () => {
+    dlg.innerHTML = `
+      <form class="auth" method="dialog" novalidate>
+        <div class="auth-head">
+          <h2>${mode === "login" ? "다시 만나 반가워요" : "0갑에 오신 걸 환영해요"}<br><em>${mode === "login" ? "welcome back" : "join zero gap"}</em></h2>
+          <button type="button" class="icon-btn" data-close aria-label="닫기">${ICON.x}</button>
+        </div>
+        <div class="seg" role="tablist">
+          <button type="button" class="${mode === "login" ? "on" : ""}" data-mode="login">로그인</button>
+          <button type="button" class="${mode === "signup" ? "on" : ""}" data-mode="signup">회원가입</button>
+        </div>
+        ${mode === "signup" ? `<label class="field"><span>닉네임</span><input class="input" name="name" maxlength="20" required autocomplete="nickname" placeholder="댓글에 표시될 이름"></label>` : ""}
+        <label class="field"><span>이메일</span><input class="input" name="email" type="email" required autocomplete="email" placeholder="you@example.com"></label>
+        <label class="field"><span>비밀번호</span><input class="input" name="pw" type="password" required minlength="6" autocomplete="${mode === "login" ? "current-password" : "new-password"}" placeholder="6자 이상"></label>
+        <p class="form-err" id="authErr"></p>
+        <button class="btn btn-primary" type="submit">${mode === "login" ? "로그인" : "가입하고 시작하기"}</button>
+        ${isDemo
+          ? `<p class="hint">지금은 <b>데모 모드</b>예요. 계정은 이 브라우저에만 저장돼요.<br>데모 관리자: <code>admin@zerogap.demo</code> / <code>zerogap1234</code></p>`
+          : `<div class="or">또는</div><button type="button" class="btn" id="googleBtn">${ICON.google} Google로 계속하기</button>`}
+      </form>`;
+    $$("[data-mode]", dlg).forEach((b) => b.addEventListener("click", () => { mode = b.dataset.mode; draw(); }));
+    $("[data-close]", dlg).addEventListener("click", () => dlg.close());
+    $("#googleBtn", dlg)?.addEventListener("click", async () => {
+      try { await store.signInGoogle(); dlg.close(); toast("환영해요!"); } catch (e) { $("#authErr", dlg).textContent = e.message; }
+    });
+    $("form", dlg).addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const f = new FormData(ev.target);
+      const err = $("#authErr", dlg);
+      const btn = $("button[type=submit]", dlg);
+      err.textContent = "";
+      const email = (f.get("email") || "").trim();
+      const pw = f.get("pw") || "";
+      if (!email || !pw) return (err.textContent = "이메일과 비밀번호를 입력해주세요.");
+      if (mode === "signup" && !(f.get("name") || "").trim()) return (err.textContent = "닉네임을 입력해주세요.");
+      btn.disabled = true;
+      try {
+        if (mode === "login") await store.signIn(email, pw);
+        else await store.signUp(f.get("name"), email, pw);
+        dlg.close();
+        toast(`${store.user?.name || ""}님, 환영해요!`);
+      } catch (e) { err.textContent = e.message; }
+      finally { btn.disabled = false; }
+    });
+    setTimeout(() => $("input", dlg)?.focus(), 50);
+  };
+  draw();
+  dlg.showModal();
+}
+$("#authDialog").addEventListener("click", (e) => { if (e.target.id === "authDialog") e.target.close(); });
+
+// ───────────────────────── 공용 렌더: 레시피 패널 ─────────────────────────
+function recipeHTML(c) {
+  const ings = (c.ingredients || []).filter((i) => i.name?.trim());
+  const steps = (c.steps || []).filter((s) => s?.trim());
+  return `
+    <div class="recipe-head">
+      <div class="tags">
+        ${c.category ? `<span class="tag hot">${esc(c.category)}</span>` : ""}
+        ${c.method ? `<span class="tag">${esc(c.method)}</span>` : ""}
+        ${c.glass ? `<span class="tag">${esc(c.glass)} 글라스</span>` : ""}
+      </div>
+      <h1 class="recipe-name">${esc(c.name || "이름 없음")}</h1>
+      ${c.nameEn ? `<div class="recipe-en">${esc(c.nameEn)}</div>` : ""}
+      ${c.description ? `<p class="recipe-desc">${esc(c.description)}</p>` : ""}
+    </div>
+    <section class="panel">
+      <h3>재료 · Ingredients <span>${ings.length}</span></h3>
+      ${ings.length
+        ? `<ul class="ing">${ings.map((i) => `<li><span class="nm">${esc(i.name)}</span><span class="dots"></span><span class="amt">${esc(i.amount || "")}</span></li>`).join("")}</ul>`
+        : `<p class="no-steps">아직 등록된 재료가 없어요.</p>`}
+    </section>
+    ${steps.length
+      ? `<section class="panel"><h3>만드는 법 · Method</h3><ol class="steps">${steps.map((s) => `<li><span>${esc(s)}</span></li>`).join("")}</ol></section>`
+      : ""}
+  `;
+}
+
+// ───────────────────────── 홈 ─────────────────────────
+async function viewHome() {
+  const all = await getAll();
+  const counts = Object.fromEntries(CATEGORIES.map((c) => [c, all.filter((x) => x.category === c).length]));
+  const totalLikes = all.reduce((a, c) => a + (c.likes?.length || 0), 0);
+  const names = all.slice(0, 30).map((c) => c.nameEn || c.name);
+  // 좋아요 많은 순 상위 3개 (없으면 대표 메뉴)
+  const pick = [...all].sort((a, b) => (b.likes?.length || 0) - (a.likes?.length || 0) || (a.order || 0) - (b.order || 0)).slice(0, 3);
+  if (!all.some((c) => c.likes?.length)) { const fav = ["m028", "m076", "m086"]; pick.splice(0, 3, ...fav.map((f) => all.find((c) => c.id === f)).filter(Boolean)); while (pick.length < 3 && all[pick.length]) pick.push(all[pick.length]); }
+  setView(`
+    <section class="hero">
+      <div class="hero-copy">
+      <span class="hero-eyebrow">Cocktail Menu · ${new Date().getFullYear()}</span>
+      <h1 class="hero-title"><span class="zero">0</span><span>갑</span><span class="en">zero gap</span></h1>
+      <p class="hero-sub">한 잔과 나 사이, <b>거리 0</b>. 오늘 기분에 딱 맞는 한 잔을 골라보세요. 사진을 누르면 레시피가 열려요.</p>
+      <div class="hero-stats">
+        <span class="stat"><b>${all.length}</b>가지 칵테일</span>
+        <span class="stat"><b>${CATEGORIES.filter((c) => counts[c]).length}</b>가지 베이스</span>
+        <span class="stat"><b>${totalLikes}</b>개의 좋아요</span>
+      </div>
+      </div>
+      <div class="fan" aria-hidden="true">
+        ${pick.map((c) => `<a href="#/c/${encodeURIComponent(c.id)}" tabindex="-1"><img src="${esc(c.image)}" alt=""><span>${esc(c.name)}</span></a>`).join("")}
+      </div>
+    </section>
+    <div class="marquee" aria-hidden="true"><div class="marquee-track">${[...names, ...names].map((n) => `<span>${esc(n)}</span>`).join("")}</div></div>
+    <div class="toolbar">
+      <label class="search">${ICON.search}<input class="input" id="q" type="search" placeholder="칵테일 이름이나 재료로 찾기 — 예: 진토닉, 깔루아" value="${esc(filter.q)}" aria-label="검색"></label>
+      <div class="chips" id="chips">
+        ${["전체", ...CATEGORIES].map((c) => `<button class="chip ${filter.cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span class="n">${c === "전체" ? all.length : counts[c]}</span></button>`).join("")}
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+  `);
+  const drawGrid = () => {
+    const q = filter.q.trim().toLowerCase();
+    const list = all.filter((c) =>
+      (filter.cat === "전체" || c.category === filter.cat) &&
+      (!q || [c.name, c.nameEn, ...(c.ingredients || []).map((i) => i.name)].join(" ").toLowerCase().includes(q)));
+    const me = store.user?.uid;
+    $("#grid").innerHTML = list.length
+      ? list.map((c, i) => `
+        <a class="card" href="#/c/${encodeURIComponent(c.id)}" style="--i:${Math.min(i, 24)}">
+          <img src="${esc(c.image || "")}" alt="${esc(c.name)}" loading="lazy" decoding="async">
+          <span class="card-like ${me && c.likes?.includes(me) ? "on" : ""}">${ICON.heartSm}${c.likes?.length || 0}</span>
+          <div class="card-body">
+            <span class="card-cat">${esc(c.category || "")}</span>
+            <span class="card-name">${esc(c.name)}</span>
+            ${c.nameEn ? `<span class="card-en">${esc(c.nameEn)}</span>` : ""}
+          </div>
+        </a>`).join("")
+      : `<div class="empty" style="grid-column:1/-1">찾는 칵테일이 없어요 🍸<br><span class="small">다른 이름이나 재료로 검색해보세요.</span></div>`;
+  };
+  drawGrid();
+  $("#q").addEventListener("input", (e) => { filter.q = e.target.value; drawGrid(); });
+  $$("#chips .chip").forEach((b) => b.addEventListener("click", () => {
+    filter.cat = b.dataset.cat;
+    $$("#chips .chip").forEach((x) => x.classList.toggle("on", x === b));
+    drawGrid();
+  }));
+}
+
+// ───────────────────────── 상세 ─────────────────────────
+async function viewDetail(id) {
+  const c = (await getAll()).find((x) => x.id === id) || (await store.get(id));
+  if (!c) return setView(`<a class="back" href="#/">${ICON.back} 메뉴로</a><div class="empty">메뉴를 찾을 수 없어요.</div>`);
+  const u = store.user;
+  const liked = () => !!(u && c.likes?.includes(u.uid));
+  setView(`
+    <a class="back" href="#/">${ICON.back} 전체 메뉴</a>
+    <article class="detail">
+      <div class="photo"><img src="${esc(c.image || "")}" alt="${esc(c.name)}"><div class="photo-glow"></div></div>
+      <div class="recipe">
+        ${recipeHTML(c)}
+        <div class="actions">
+          <button class="btn like-btn ${liked() ? "on" : ""}" id="likeBtn" aria-pressed="${liked()}">${ICON.heart}<span>좋아요</span><b id="likeN">${c.likes?.length || 0}</b></button>
+          <button class="btn" id="shareBtn">${ICON.share} 공유</button>
+          ${u?.isAdmin ? `<a class="btn btn-ghost" href="#/admin/edit/${encodeURIComponent(c.id)}">레시피 수정</a>` : ""}
+        </div>
+        <section class="panel" id="comments">
+          <h3>한 줄 후기 · Comments <span id="cmN"></span></h3>
+          ${u
+            ? `<form class="cm-form" id="cmForm">
+                 <div class="cm-row">
+                   <textarea class="textarea" name="text" maxlength="100" rows="1" placeholder="이 칵테일 어땠나요? (100자 이내)" required></textarea>
+                   <button class="btn btn-primary" type="submit">등록</button>
+                 </div>
+                 <div class="cm-count"><span id="cmLen">0</span>/100</div>
+               </form>`
+            : `<div class="login-nudge"><span>로그인하면 좋아요와 한 줄 후기를 남길 수 있어요.</span><button class="btn btn-sm btn-primary" id="nudgeLogin">로그인</button></div>`}
+          <ul class="cm-list" id="cmList"><li class="muted small">불러오는 중…</li></ul>
+        </section>
+      </div>
+    </article>
+  `);
+  window.scrollTo({ top: 0 });
+
+  $("#nudgeLogin")?.addEventListener("click", () => openAuth());
+  $("#likeBtn").addEventListener("click", async (e) => {
+    if (!store.user) return openAuth();
+    const btn = e.currentTarget;
+    try {
+      c.likes = await store.toggleLike(c.id);
+      btn.classList.toggle("on", liked());
+      btn.setAttribute("aria-pressed", liked());
+      btn.classList.remove("pop"); void btn.offsetWidth; if (liked()) btn.classList.add("pop");
+      $("#likeN").textContent = c.likes.length;
+    } catch (err) { toast(err.message); }
+  });
+  $("#shareBtn").addEventListener("click", async () => {
+    const url = location.href;
+    try {
+      if (navigator.share) await navigator.share({ title: `${c.name} · 0갑`, url });
+      else { await navigator.clipboard.writeText(url); toast("링크를 복사했어요"); }
+    } catch {}
+  });
+
+  const drawComments = async () => {
+    let list = [];
+    try { list = await store.comments(c.id); } catch (e) { toast(e.message); }
+    const me = store.user;
+    $("#cmN").textContent = list.length;
+    $("#cmList").innerHTML = list.length
+      ? list.map((m) => `
+        <li class="cm">
+          <span class="avatar">${initial(m.name)}</span>
+          <div><div class="cm-meta"><b>${esc(m.name)}</b>${timeAgo(m.createdAt)}</div><p class="cm-text">${esc(m.text)}</p></div>
+          ${me && (me.isAdmin || me.uid === m.uid) ? `<button class="icon-btn" data-del="${esc(m.id)}" aria-label="댓글 삭제">${ICON.x}</button>` : "<span></span>"}
+        </li>`).join("")
+      : `<li class="muted small" style="padding:8px 0">첫 번째 후기를 남겨주세요 ✨</li>`;
+    $$("[data-del]", $("#cmList")).forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm("이 댓글을 삭제할까요?")) return;
+      try { await store.removeComment(c.id, b.dataset.del); drawComments(); } catch (e) { toast(e.message); }
+    }));
+  };
+  drawComments();
+
+  const form = $("#cmForm");
+  if (form) {
+    const ta = $("textarea", form);
+    ta.addEventListener("input", () => { $("#cmLen").textContent = ta.value.length; });
+    ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = ta.value.replace(/\s+/g, " ").trim().slice(0, 100);
+      if (!text) return;
+      const btn = $("button", form);
+      btn.disabled = true;
+      try { await store.addComment(c.id, text); ta.value = ""; $("#cmLen").textContent = 0; await drawComments(); toast("후기를 남겼어요"); }
+      catch (err) { toast(err.message); }
+      finally { btn.disabled = false; }
+    });
+  }
+}
+
+// ───────────────────────── 관리자: 목록 ─────────────────────────
+function adminGuard() {
+  if (store.user?.isAdmin) return true;
+  setView(`
+    <div class="empty">
+      <h2 style="margin:0 0 8px">관리자 전용 페이지예요</h2>
+      <p class="muted">${store.user ? "이 계정에는 관리자 권한이 없어요." : "관리자 계정으로 로그인해주세요."}</p>
+      ${store.user ? "" : `<button class="btn btn-primary" id="gLogin">로그인</button>`}
+    </div>`);
+  $("#gLogin")?.addEventListener("click", () => openAuth());
+  return false;
+}
+
+async function viewAdmin() {
+  if (!adminGuard()) return;
+  const all = await getAll(true);
+  setView(`
+    <div class="page-head">
+      <h1>메뉴 관리<em>admin</em></h1>
+      <div class="actions">
+        <a class="btn btn-primary" href="#/admin/new">${ICON.camera} 새 메뉴 추가</a>
+      </div>
+    </div>
+    ${all.length === 0 ? `
+      <div class="empty" style="margin-bottom:18px">
+        <p>아직 등록된 메뉴가 없어요.</p>
+        <button class="btn btn-primary" id="seedBtn">기본 메뉴 89종 불러오기</button>
+      </div>` : ""}
+    <div class="toolbar" style="position:static;background:none">
+      <label class="search">${ICON.search}<input class="input" id="aq" type="search" placeholder="메뉴 검색"></label>
+    </div>
+    <div class="admin-list" id="alist"></div>
+    <div style="margin-top:28px;display:flex;gap:10px;flex-wrap:wrap">
+      ${all.length ? `<button class="btn btn-ghost btn-sm" id="resetBtn">기본 메뉴로 되돌리기</button>` : ""}
+    </div>
+  `);
+  const draw = (q = "") => {
+    q = q.trim().toLowerCase();
+    const list = all.filter((c) => !q || `${c.name} ${c.nameEn}`.toLowerCase().includes(q));
+    $("#alist").innerHTML = list.map((c) => `
+      <div class="arow">
+        <img src="${esc(c.image || "")}" alt="" loading="lazy">
+        <div class="t"><b>${esc(c.name)}</b><span>${esc(c.category || "")} · 재료 ${c.ingredients?.length || 0} · 단계 ${(c.steps || []).filter(Boolean).length}</span></div>
+        <span class="likes">♥ ${c.likes?.length || 0}</span>
+        <div class="btns">
+          <a class="btn btn-sm" href="#/admin/edit/${encodeURIComponent(c.id)}">수정</a>
+          <button class="btn btn-sm btn-danger" data-del="${esc(c.id)}">삭제</button>
+        </div>
+      </div>`).join("") || `<div class="empty">검색 결과가 없어요.</div>`;
+    $$("[data-del]", $("#alist")).forEach((b) => b.addEventListener("click", async () => {
+      const c = all.find((x) => x.id === b.dataset.del);
+      if (!confirm(`'${c.name}' 메뉴를 삭제할까요? 되돌릴 수 없어요.`)) return;
+      try { await store.remove(c.id); all.splice(all.indexOf(c), 1); cache = null; draw($("#aq").value); toast("삭제했어요"); }
+      catch (e) { toast(e.message); }
+    }));
+  };
+  draw();
+  $("#aq").addEventListener("input", (e) => draw(e.target.value));
+  const seed = async (msg) => {
+    if (!confirm(msg)) return;
+    try { await store.resetToSeed(); cache = null; toast("기본 메뉴를 불러왔어요"); viewAdmin(); } catch (e) { toast(e.message); }
+  };
+  $("#seedBtn")?.addEventListener("click", () => seed("PPT에서 가져온 기본 메뉴 89종을 등록할까요?"));
+  $("#resetBtn")?.addEventListener("click", () => seed("기본 메뉴 89종을 처음 상태로 덮어쓸까요? (직접 추가한 메뉴는 유지되고, 기본 메뉴의 수정 내용과 좋아요는 초기화돼요)"));
+}
+
+// ───────────────────────── 관리자: 편집기 ─────────────────────────
+async function processPhoto(file) {
+  const bmp = await new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = () => rej(new Error("이미지를 읽을 수 없어요."));
+    img.src = URL.createObjectURL(file);
+  });
+  const W = 900, H = 1200; // 3:4 세로 비율로 가운데 자르기
+  const r = Math.max(W / bmp.naturalWidth, H / bmp.naturalHeight);
+  const sw = W / r, sh = H / r;
+  const sx = (bmp.naturalWidth - sw) / 2, sy = (bmp.naturalHeight - sh) / 2;
+  const cv = document.createElement("canvas");
+  cv.width = W; cv.height = H;
+  cv.getContext("2d").drawImage(bmp, sx, sy, sw, sh, 0, 0, W, H);
+  URL.revokeObjectURL(bmp.src);
+  let q = 0.82, url = cv.toDataURL("image/jpeg", q);
+  while (url.length > 650_000 && q > 0.4) { q -= 0.08; url = cv.toDataURL("image/jpeg", q); }
+  return url;
+}
+
+function parseBulk(text) {
+  return text.split(/\n|,|·/).map((l) => l.trim()).filter(Boolean).map((l) => {
+    const m = l.match(/^(.+?)\s*[:\-–]?\s*((?:\d+(?:[.,]\d+)?|\d+\/\d+|[¼½¾])\s*(?:ml|mL|ML|oz|cl|dash|대시|티스푼|tsp|g|%|개|조각|방울|잔)?|가득|반개|한개|약간|조금|적당량|9부)$/i);
+    return m ? { name: m[1].trim(), amount: m[2].replace(/(\d)\s*(ml|oz|cl|dash|g)/i, "$1 $2").replace(/mL|ML/, "ml").trim() } : { name: l, amount: "" };
+  });
+}
+
+async function viewEditor(id) {
+  if (!adminGuard()) return;
+  const all = await getAll();
+  const orig = id ? all.find((x) => x.id === id) || (await store.get(id)) : null;
+  if (id && !orig) return setView(`<div class="empty">메뉴를 찾을 수 없어요.</div>`);
+  const d = orig
+    ? JSON.parse(JSON.stringify({ name: orig.name, nameEn: orig.nameEn || "", category: orig.category || CATEGORIES[0], method: orig.method || "", glass: orig.glass || "", image: orig.image || "", description: orig.description || "", ingredients: orig.ingredients?.length ? orig.ingredients : [{ name: "", amount: "" }], steps: orig.steps || [] }))
+    : { name: "", nameEn: "", category: CATEGORIES[0], method: "", glass: "", image: "", description: "", ingredients: [{ name: "", amount: "" }, { name: "", amount: "" }], steps: [] };
+  const ingNames = [...new Set(all.flatMap((c) => (c.ingredients || []).map((i) => i.name)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+  let dirty = false;
+
+  setView(`
+    <a class="back" href="#/admin">${ICON.back} 메뉴 관리</a>
+    <div class="page-head"><h1>${orig ? "레시피 수정" : "새 메뉴 추가"}<em>${orig ? "edit" : "new"}</em></h1></div>
+    <datalist id="ingList">${ingNames.map((n) => `<option value="${esc(n)}">`).join("")}</datalist>
+    <div class="editor">
+      <div class="ed-col">
+        <section class="ed-section">
+          <h3><span class="num">1</span>사진<span class="sub">세로 3:4로 자동 맞춤</span></h3>
+          <div class="shot">
+            <div class="shot-prev" id="shotPrev">${d.image ? `<img src="${esc(d.image)}" alt="">` : "사진을<br>추가해주세요"}</div>
+            <div class="shot-btns">
+              <label class="btn btn-primary">${ICON.camera} 사진 찍기<input type="file" accept="image/*" capture="environment" id="camIn"></label>
+              <label class="btn">${ICON.image} 앨범에서 선택<input type="file" accept="image/*" id="fileIn"></label>
+              <span class="small muted">휴대폰에서는 카메라가 바로 열려요.</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="ed-section">
+          <h3><span class="num">2</span>기본 정보</h3>
+          <div class="row2">
+            <label class="field"><span>이름 (한글) *</span><input class="input" data-k="name" value="${esc(d.name)}" placeholder="예: 모스코 뮬" maxlength="40"></label>
+            <label class="field"><span>영문 이름</span><input class="input" data-k="nameEn" value="${esc(d.nameEn)}" placeholder="Moscow Mule" maxlength="60"></label>
+          </div>
+          <div class="row2">
+            <label class="field"><span>베이스</span><select class="select" data-k="category">${CATEGORIES.map((c) => `<option ${c === d.category ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+            <label class="field"><span>기법</span><select class="select" data-k="method"><option value="">선택 안 함</option>${METHODS.map((c) => `<option ${c === d.method ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+          </div>
+          <div class="row2">
+            <label class="field"><span>글라스</span><select class="select" data-k="glass"><option value="">선택 안 함</option>${GLASSES.map((c) => `<option ${c === d.glass ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+            <span></span>
+          </div>
+          <label class="field"><span>한 줄 소개</span><textarea class="textarea" data-k="description" maxlength="200" placeholder="예: 생강의 알싸함과 라임의 상큼함이 어우러진 클래식">${esc(d.description)}</textarea></label>
+        </section>
+
+        <section class="ed-section">
+          <h3><span class="num">3</span>재료<span class="sub">오른쪽 레시피에 바로 반영돼요</span></h3>
+          <div class="ing-ed" id="ingEd"></div>
+          <div class="quick" id="amtChips" title="선택한 줄의 용량에 넣기">${AMOUNT_CHIPS.map((a) => `<button type="button" data-amt="${esc(a)}">${esc(a)}</button>`).join("")}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn btn-sm" id="addIng">+ 재료 추가</button>
+          </div>
+          <details class="bulk">
+            <summary>여러 줄 한 번에 붙여넣기</summary>
+            <textarea class="textarea" id="bulkTa" placeholder="한 줄에 하나씩&#10;보드카 45ml&#10;라임 반개&#10;진저비어 가득"></textarea>
+            <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn btn-sm" id="bulkAdd">아래에 추가</button><button type="button" class="btn btn-sm btn-ghost" id="bulkReplace">전체 바꾸기</button></div>
+          </details>
+        </section>
+
+        <section class="ed-section">
+          <h3><span class="num">4</span>만드는 법<span class="sub">선택 사항</span></h3>
+          <div class="ing-ed" id="stepEd"></div>
+          <div class="quick" id="stepTpl">${STEP_TEMPLATES.map((t) => `<button type="button">+ ${esc(t)}</button>`).join("")}</div>
+          <div><button type="button" class="btn btn-sm" id="addStep">+ 단계 추가</button></div>
+        </section>
+      </div>
+
+      <aside class="ed-preview">
+        <span class="label">미리보기 · 손님에게 보이는 화면</span>
+        <div class="recipe" id="preview"></div>
+      </aside>
+    </div>
+    <div class="save-bar">
+      <a class="btn btn-ghost" href="#/admin">취소</a>
+      <button class="btn btn-primary" id="saveBtn">${orig ? "변경사항 저장" : "메뉴 등록"}</button>
+    </div>
+  `);
+
+  let focusRow = 0;
+  const preview = () => { $("#preview").innerHTML = recipeHTML(d); };
+  const touch = () => { dirty = true; preview(); };
+
+  const drawIngs = () => {
+    $("#ingEd").innerHTML = d.ingredients.map((it, i) => `
+      <div class="ing-row" data-i="${i}">
+        <span class="grip">${i + 1}</span>
+        <input class="input" data-f="name" list="ingList" value="${esc(it.name)}" placeholder="재료 (예: 보드카)">
+        <input class="input" data-f="amount" value="${esc(it.amount)}" placeholder="용량 (예: 45 ml)">
+        <div class="ops">
+          <button type="button" class="icon-btn up" data-op="up" aria-label="위로" ${i === 0 ? "disabled" : ""}>${ICON.up}</button>
+          <button type="button" class="icon-btn down" data-op="down" aria-label="아래로" ${i === d.ingredients.length - 1 ? "disabled" : ""}>${ICON.down}</button>
+          <button type="button" class="icon-btn" data-op="del" aria-label="삭제">${ICON.x}</button>
+        </div>
+      </div>`).join("");
+    $$(".ing-row", $("#ingEd")).forEach((row) => {
+      const i = +row.dataset.i;
+      $$("input", row).forEach((inp) => {
+        inp.addEventListener("input", () => { d.ingredients[i][inp.dataset.f] = inp.value; touch(); });
+        inp.addEventListener("focus", () => { focusRow = i; });
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && !e.isComposing) {
+            e.preventDefault();
+            if (inp.dataset.f === "name") $('[data-f="amount"]', row).focus();
+            else { d.ingredients.splice(i + 1, 0, { name: "", amount: "" }); drawIngs(); touch(); $(`.ing-row[data-i="${i + 1}"] [data-f="name"]`).focus(); }
+          }
+        });
+      });
+      $$("[data-op]", row).forEach((b) => b.addEventListener("click", () => {
+        const op = b.dataset.op;
+        if (op === "del") d.ingredients.splice(i, 1);
+        if (op === "up") [d.ingredients[i - 1], d.ingredients[i]] = [d.ingredients[i], d.ingredients[i - 1]];
+        if (op === "down") [d.ingredients[i + 1], d.ingredients[i]] = [d.ingredients[i], d.ingredients[i + 1]];
+        if (!d.ingredients.length) d.ingredients.push({ name: "", amount: "" });
+        drawIngs(); touch();
+      }));
+    });
+  };
+  const drawSteps = () => {
+    $("#stepEd").innerHTML = d.steps.length
+      ? d.steps.map((s, i) => `
+        <div class="step-row" data-i="${i}">
+          <span class="n">${i + 1}</span>
+          <textarea class="textarea" rows="1" placeholder="예: 셰이커에 얼음과 재료를 넣고 흔든다">${esc(s)}</textarea>
+          <div class="ops" style="display:flex;gap:4px;margin-top:6px">
+            <button type="button" class="icon-btn" data-op="up" aria-label="위로" ${i === 0 ? "disabled" : ""}>${ICON.up}</button>
+            <button type="button" class="icon-btn" data-op="del" aria-label="삭제">${ICON.x}</button>
+          </div>
+        </div>`).join("")
+      : `<p class="small muted" style="margin:0">아래 자주 쓰는 문장을 눌러 빠르게 추가할 수 있어요.</p>`;
+    $$(".step-row", $("#stepEd")).forEach((row) => {
+      const i = +row.dataset.i;
+      $("textarea", row).addEventListener("input", (e) => { d.steps[i] = e.target.value; touch(); });
+      $$("[data-op]", row).forEach((b) => b.addEventListener("click", () => {
+        if (b.dataset.op === "del") d.steps.splice(i, 1);
+        else [d.steps[i - 1], d.steps[i]] = [d.steps[i], d.steps[i - 1]];
+        drawSteps(); touch();
+      }));
+    });
+  };
+  drawIngs(); drawSteps(); preview();
+
+  $$("[data-k]").forEach((el) => el.addEventListener("input", () => { d[el.dataset.k] = el.value; touch(); }));
+  $("#addIng").addEventListener("click", () => {
+    d.ingredients.push({ name: "", amount: "" }); drawIngs(); touch();
+    $(`.ing-row[data-i="${d.ingredients.length - 1}"] [data-f="name"]`).focus();
+  });
+  $$("#amtChips [data-amt]").forEach((b) => b.addEventListener("mousedown", (e) => e.preventDefault()));
+  $$("#amtChips [data-amt]").forEach((b) => b.addEventListener("click", () => {
+    const i = Math.min(focusRow, d.ingredients.length - 1);
+    d.ingredients[i].amount = b.dataset.amt; drawIngs(); touch();
+    const next = d.ingredients[i + 1] ? i + 1 : i;
+    $(`.ing-row[data-i="${next}"] [data-f="name"]`)?.focus();
+  }));
+  const bulk = (replace) => {
+    const rows = parseBulk($("#bulkTa").value);
+    if (!rows.length) return toast("붙여넣을 내용을 입력해주세요");
+    const kept = replace ? [] : d.ingredients.filter((x) => x.name.trim() || x.amount.trim());
+    d.ingredients = [...kept, ...rows];
+    $("#bulkTa").value = ""; drawIngs(); touch(); toast(`재료 ${rows.length}개를 넣었어요`);
+  };
+  $("#bulkAdd").addEventListener("click", () => bulk(false));
+  $("#bulkReplace").addEventListener("click", () => bulk(true));
+  $("#addStep").addEventListener("click", () => { d.steps.push(""); drawSteps(); touch(); $$("#stepEd textarea").at(-1)?.focus(); });
+  $$("#stepTpl button").forEach((b, i) => b.addEventListener("click", () => { d.steps.push(STEP_TEMPLATES[i]); drawSteps(); touch(); }));
+
+  const onFile = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    $("#shotPrev").innerHTML = "처리 중…";
+    try {
+      d.image = await processPhoto(f);
+      $("#shotPrev").innerHTML = `<img src="${d.image}" alt="">`;
+      touch();
+    } catch (err) { toast(err.message); $("#shotPrev").innerHTML = d.image ? `<img src="${esc(d.image)}" alt="">` : "다시 시도해주세요"; }
+    e.target.value = "";
+  };
+  $("#camIn").addEventListener("change", onFile);
+  $("#fileIn").addEventListener("change", onFile);
+
+  $("#saveBtn").addEventListener("click", async () => {
+    const data = {
+      ...d,
+      name: d.name.trim(), nameEn: d.nameEn.trim(), description: d.description.trim(),
+      ingredients: d.ingredients.map((x) => ({ name: x.name.trim(), amount: x.amount.trim() })).filter((x) => x.name),
+      steps: d.steps.map((s) => s.trim()).filter(Boolean),
+    };
+    if (!data.name) return toast("칵테일 이름을 입력해주세요");
+    if (!data.image) return toast("사진을 추가해주세요");
+    if (!data.ingredients.length) return toast("재료를 하나 이상 입력해주세요");
+    if (orig) data.id = orig.id;
+    const btn = $("#saveBtn");
+    btn.disabled = true;
+    try {
+      const newId = await store.save(data);
+      cache = null; dirty = false;
+      toast(orig ? "저장했어요" : "새 메뉴를 등록했어요 🍸");
+      location.hash = `#/c/${encodeURIComponent(newId)}`;
+    } catch (e) { toast(e.message); btn.disabled = false; }
+  });
+
+  window.onbeforeunload = () => (dirty ? true : undefined);
+  viewEditor.isDirty = () => dirty;
+}
+
+// ───────────────────────── 라우터 ─────────────────────────
+let lastHash = location.hash;
+async function route() {
+  if (viewEditor.isDirty?.() && !confirm("저장하지 않은 변경사항이 있어요. 나갈까요?")) {
+    history.replaceState(null, "", lastHash);
+    return;
+  }
+  viewEditor.isDirty = null;
+  window.onbeforeunload = null;
+  lastHash = location.hash;
+  const h = decodeURIComponent((location.hash || "#/").slice(1));
+  renderNav();
+  try {
+    let m;
+    if ((m = h.match(/^\/c\/(.+)$/))) await viewDetail(m[1]);
+    else if (h === "/admin") await viewAdmin();
+    else if (h === "/admin/new") await viewEditor(null);
+    else if ((m = h.match(/^\/admin\/edit\/(.+)$/))) await viewEditor(m[1]);
+    else { await viewHome(); }
+    if (!h.startsWith("/c/")) window.scrollTo({ top: 0 });
+  } catch (e) {
+    console.error(e);
+    setView(`<div class="empty">문제가 생겼어요: ${esc(e.message)}</div>`);
+  }
+}
+
+(async function boot() {
+  setView(`<div class="empty" style="border:0">0갑 여는 중…</div>`);
+  store = await createStore();
+  await store.init();
+  if (store.mode === "demo") {
+    const b = $("#demoBanner");
+    b.hidden = false;
+    b.innerHTML = "데모 모드 — 로그인·좋아요·댓글이 이 브라우저에만 저장돼요. 모두가 공유하려면 README의 Firebase 연결 안내를 따라주세요.";
+  }
+  let first = true;
+  store.onAuth(() => {
+    if (first) { first = false; return; }
+    route(); // 로그인 상태가 바뀌면 현재 화면을 다시 그림
+  });
+  window.addEventListener("hashchange", route);
+  route();
+})();

@@ -1,0 +1,49 @@
+rules_version = '2';
+
+// 0갑 (ZERO GAP) Firestore 보안 규칙
+// ▸ 아래 ADMIN 목록의 이메일을 js/config.js 의 adminEmails 와 똑같이 바꿔주세요.
+// ▸ Firebase 콘솔 > Firestore Database > 규칙 탭에 이 파일 내용을 붙여넣고 "게시"를 누르세요.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in [
+          'your-admin@gmail.com'
+        ];
+    }
+
+    // 좋아요: 로그인한 사용자가 자기 uid 하나만 넣거나 뺄 수 있음
+    function onlyOwnLikeChange() {
+      let before = resource.data.get('likes', []).toSet();
+      let after = request.resource.data.get('likes', []).toSet();
+      let me = [request.auth.uid].toSet();
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
+        && ((after.difference(before) == me && before.difference(after).size() == 0)
+         || (before.difference(after) == me && after.difference(before).size() == 0));
+    }
+
+    match /cocktails/{id} {
+      allow read: if true;
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (signedIn() && onlyOwnLikeChange());
+
+      match /comments/{cid} {
+        allow read: if true;
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'createdAt'])
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 100
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 40
+          && request.resource.data.createdAt == request.time;
+        allow delete: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      }
+    }
+  }
+}
