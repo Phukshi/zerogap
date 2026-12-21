@@ -1,5 +1,5 @@
 // Bar-0갑 서비스워커: 앱 설치(PWA)와 빠른 재방문용 캐시
-const CACHE = "bar0gap-v3";
+const CACHE = "bar0gap-v4";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./data/menu.json"];
 
 self.addEventListener("install", (e) => {
@@ -22,7 +22,7 @@ self.addEventListener("fetch", (e) => {
   }
   if (url.origin !== location.origin) return; // Firebase 데이터 요청 등은 건드리지 않음
   // 우리 파일은 항상 최신 우선, 오프라인이면 캐시
-  e.respondWith(fetch(req).then((res) => {
+  e.respondWith(fetch(req, { cache: "no-cache" }).then((res) => { // 항상 새 버전 확인(바뀐 게 없으면 304로 빠름)
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
     return res;
   }).catch(() => caches.match(req).then((hit) => hit || caches.match("./index.html"))));

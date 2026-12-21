@@ -358,7 +358,8 @@ async function firebaseStore() {
         ? "알림 허용 창이 뜨지 않았어요. 아이폰 설정 → 알림 → Bar-0갑 에서 알림을 켠 뒤 다시 눌러주세요."
         : "알림 허용 창이 뜨지 않았어요. 주소창 왼쪽 아이콘(🔔 또는 자물쇠) → 권한 → 알림 '허용'으로 바꾸거나, 휴대폰 설정 → 앱 → Chrome(또는 Bar-0갑) → 알림을 켠 뒤 다시 눌러주세요.";
       onStep("1/5 권한 확인");
-      const perm = await Promise.race([Notification.requestPermission(), new Promise((r) => setTimeout(() => r("stuck"), 15000))]);
+      const perm = Notification.permission === "granted" ? "granted"
+        : await Promise.race([Notification.requestPermission(), new Promise((r) => setTimeout(() => r("stuck"), 15000))]);
       if (perm === "denied") throw new Error(isIOS() ? "알림이 차단돼 있어요. 아이폰 설정 → 알림 → Bar-0갑 에서 허용해주세요." : "알림이 차단돼 있어요. 주소창 왼쪽 자물쇠 → 권한 → 알림 '허용', 또는 휴대폰 설정 → 앱 → Chrome(또는 Bar-0갑) → 알림을 켜주세요.");
       if (perm !== "granted") throw new Error(noPopup);
       await pushSave(onStep);
