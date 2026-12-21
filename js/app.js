@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS, pushInfo } from "./store.js?v=27";
+import { createStore, DEFAULT_SETTINGS, pushInfo } from "./store.js?v=28";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -1156,7 +1156,7 @@ function pushCard(admin) {
   if (!p.ok && p.why === "off") return "";
   const what = admin ? "새 주문이 오면" : "음료가 준비되면";
   let body, btn = "";
-  if (p.ok && p.on) { body = `<b>푸시 알림 켜짐</b><span>앱을 닫아도 ${what} 이 기기로 알려드려요.</span>`; btn = `<button class="btn btn-sm" data-push="off">끄기</button>`; }
+  if (p.ok && p.on) { body = `<b>푸시 알림 켜짐</b><span>앱을 닫아도 ${what} 이 기기로 알려드려요.</span>`; btn = `<button class="btn btn-sm btn-primary" data-push="test">시험</button><button class="btn btn-sm" data-push="off">끄기</button>`; }
   else if (p.ok && /SamsungBrowser/i.test(navigator.userAgent)) {
     // 삼성 인터넷은 알림 허용 창이 뜨지 않는 경우가 많아 크롬으로 안내
     body = `<b>삼성 인터넷에서는 알림이 잘 안 켜져요</b><span>크롬에서 열어 켜주세요. (크롬 ⋮ → '홈 화면에 추가'로 앱 설치도 가능)</span>`;
@@ -1177,6 +1177,14 @@ function bindPushCard(admin) {
   box?.addEventListener("click", async (e) => {
     const b = e.target.closest("[data-push]");
     if (!b) return;
+    if (b.dataset.push === "test") {
+      b.disabled = true;
+      toast("8초 뒤에 테스트 알림을 보내요. 지금 홈 화면으로 나가 보세요!");
+      try { const r = await store.testPush(); if (!r.tokens) toast("이 계정에 등록된 기기가 없어요. 끄기 → 켜기를 다시 해주세요."); }
+      catch (err) { toast(err.message); }
+      b.disabled = false;
+      return;
+    }
     b.disabled = true; b.textContent = "잠시만요…";
     try {
       if (b.dataset.push === "on") { await store.enablePush((t) => { b.textContent = t; }); toast("푸시 알림을 켰어요"); }

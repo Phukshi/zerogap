@@ -9,6 +9,8 @@ const { getMessaging } = require("firebase-admin/messaging");
 const { getAuth } = require("firebase-admin/auth");
 const { setGlobalOptions } = require("firebase-functions/v2");
 const { onDocumentCreated, onDocumentUpdatedWithAuthContext } = require("firebase-functions/v2/firestore");
+const logger = require("firebase-functions/logger");
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
 
 // Firestore 데이터베이스와 같은 지역이어야 해요
 const REGION = "asia-northeast3";
@@ -24,6 +26,7 @@ const tableText = (o) => (o.table ? ` · ${o.table}번 테이블` : "");
 // 관리자 기기: admin 표시가 있고, 지금도 관리자 목록에 있는 계정의 기기만
 async function adminTokens() {
   const snap = await db.collection("pushTokens").where("admin", "==", true).get();
+  logger.info("admin token docs", { n: snap.size });
   const ok = new Map();
   const out = [];
   for (const d of snap.docs) {
@@ -45,12 +48,14 @@ async function userTokens(uid) {
 }
 
 async function send(tokens, data) {
+  logger.info("push", { kind: data.kind, tokens: tokens.length, title: data.title });
   if (!tokens.length) return;
   const res = await getMessaging().sendEachForMulticast({
     tokens,
     data, // 알림 표시는 앱의 서비스워커(sw.js)가 직접 함
     webpush: { headers: { Urgency: "high", TTL: "1800" } },
   });
+  logger.info("push result", { ok: res.successCount, fail: res.failureCount, errors: res.responses.filter((r) => r.error).map((r) => r.error.code + " " + r.error.message) });
   // 앱을 지웠거나 알림을 끈 기기는 정리
   const dead = [];
   res.responses.forEach((r, i) => {
@@ -99,4 +104,13 @@ exports.notifyOrderStatus = onDocumentUpdatedWithAuthContext("orders/{oid}", asy
   const msg = CUSTOMER_MSG[after.status];
   if (!msg || byCustomer) return;
   await send(await userTokens(after.uid), { ...msg(after), url: "#/orders", tag: `my-${oid}`, kind: "customer" });
+});
+
+// 앱의 '시험' 버튼: 8초 뒤 내 기기들로 테스트 푸시 (그 사이 앱을 닫아 보면 됨)
+exports.testPush = onCall(async (req) => {
+  if (!req.auth) throw new HttpsError("unauthenticated", "로그인이 필요해요.");
+  await new Promise((r) => setTimeout(r, 8000));
+  const tokens = await userTokens(req.auth.uid);
+  await send(tokens, { title: "🔔 테스트 알림", body: "이 알림이 보이면 푸시가 잘 오는 거예요!", url: "#/", tag: "test", kind: "test" });
+  return { tokens: tokens.length };
 });

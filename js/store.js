@@ -72,6 +72,7 @@ function demoStore() {
     mode: "demo",
     async enablePush() { throw new Error("데모 모드에서는 푸시 알림을 쓸 수 없어요."); },
     async disablePush() {},
+    async testPush() { return { tokens: 0 }; },
     async refreshPush() {},
     async init() {
       if (!read(K.cocktails, null)) write(K.cocktails, await loadSeed());
@@ -365,6 +366,11 @@ async function firebaseStore() {
       await pushSave(onStep);
     }),
     disablePush: wrap(async () => { await pushOff(); }),
+    testPush: wrap(async () => {
+      const Fn = await import(`${base}/firebase-functions.js`);
+      const r = await Fn.httpsCallable(Fn.getFunctions(app, "asia-northeast3"), "testPush", { timeout: 30000 })();
+      return r.data;
+    }),
     refreshPush: async () => {
       try { if (user && localStorage.getItem("zg_push") && Notification.permission === "granted") await pushSave(); } catch (e) { console.warn("푸시 갱신 실패", e); }
     },
