@@ -1,5 +1,5 @@
 // Bar-0갑 서비스워커: 앱 설치(PWA)와 빠른 재방문용 캐시
-const CACHE = "bar0gap-v4";
+const CACHE = "bar0gap-v5";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./data/menu.json"];
 
 self.addEventListener("install", (e) => {
@@ -45,10 +45,8 @@ self.addEventListener("push", (e) => {
   try { p = e.data?.json() || {}; } catch {}
   const d = p.data || p.notification || p;
   const title = d.title || "Bar-0갑";
-  const ios = /iPhone|iPad|iPod/.test(self.navigator.userAgent);
-  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => {
-    // 앱을 보고 있는 중이면(안드로이드·PC) 앱 안 배너/알림으로 충분 — 아이폰은 항상 표시해야 함
-    if (!ios && cs.some((c) => c.visibilityState === "visible" && c.focused)) return;
+  // 앱을 보고 있는지 여부는 기기마다 잘못 알려주는 경우가 있어 항상 표시 (같은 tag면 하나로 합쳐짐)
+  e.waitUntil(Promise.resolve().then(() => {
     return self.registration.showNotification(title, {
       body: d.body || "",
       tag: d.tag || "zg",
