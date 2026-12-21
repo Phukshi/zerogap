@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS, pushInfo } from "./store.js?v=23";
+import { createStore, DEFAULT_SETTINGS, pushInfo } from "./store.js?v=24";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -1159,7 +1159,11 @@ function pushCard(admin) {
   if (p.ok && p.on) { body = `<b>푸시 알림 켜짐</b><span>앱을 닫아도 ${what} 이 기기로 알려드려요.</span>`; btn = `<button class="btn btn-sm" data-push="off">끄기</button>`; }
   else if (p.ok) { body = `<b>앱을 닫아도 알림 받기</b><span>${what} 휴대폰 알림으로 알려드려요.</span>`; btn = `<button class="btn btn-sm btn-primary" data-push="on">켜기</button>`; }
   else if (p.why === "install") body = `<b>아이폰은 홈 화면에 추가해야 알림이 와요</b><span>Safari 공유 버튼 → '홈 화면에 추가' 후, 홈 화면의 Bar-0갑 앱에서 켜주세요.</span>`;
-  else if (p.why === "denied") body = `<b>알림이 차단돼 있어요</b><span>휴대폰 설정 → 알림에서 Bar-0갑(또는 브라우저)을 허용해주세요.</span>`;
+  else if (p.why === "inapp") {
+    body = `<b>카카오톡·네이버 앱 안에서는 알림을 켤 수 없어요</b><span>오른쪽 위 ⋮ 메뉴 → '다른 브라우저로 열기'(크롬·사파리)로 연 뒤 켜주세요.</span>`;
+    if (/KAKAOTALK/i.test(navigator.userAgent)) btn = `<a class="btn btn-sm btn-primary" href="kakaotalk://web/openExternal?url=${encodeURIComponent(location.href)}">브라우저로 열기</a>`;
+  }
+  else if (p.why === "denied") body = `<b>알림이 차단돼 있어요</b><span>주소창 왼쪽 자물쇠 → 권한 → 알림 '허용', 또는 휴대폰 설정 → 알림에서 Bar-0갑(또는 Chrome)을 허용한 뒤 새로고침해주세요.</span>`;
   else body = `<b>이 브라우저는 푸시 알림을 지원하지 않아요</b><span>크롬이나 홈 화면에 추가한 앱에서 열어주세요.</span>`;
   return `<div class="push-card ${p.ok && p.on ? "on" : ""}" id="pushCard"><span class="pc-ic">🔔</span><div class="pc-txt">${body}</div>${btn}</div>`;
 }
