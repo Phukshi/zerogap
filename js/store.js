@@ -1,5 +1,5 @@
 // 데이터·로그인 계층. Firebase 설정이 있으면 Firebase, 없으면 브라우저 저장소(데모 모드)를 씁니다.
-import { config } from "./config.js?v=7";
+import { config } from "./config.js?v=9";
 
 const FB_VER = "10.14.1";
 const hasFirebase = !!(config.firebase && config.firebase.apiKey && config.firebase.projectId);
@@ -16,7 +16,8 @@ const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(
 // 관리자 설정 기본값
 // peek: 사진을 길게 누르면 레시피 미리보기 — all(모두) · members(로그인 회원) · admin(관리자만) · off(끄기)
 // holdMs: 길게 누르는 시간(ms), adminTap: 관리자는 사진을 한 번 눌러도 레시피를 바로 봄
-export const DEFAULT_SETTINGS = { peek: "all", holdMs: 450, adminTap: true };
+// lists: 베이스·기법·글라스 선택 목록 (null 이면 앱 기본 목록 사용)
+export const DEFAULT_SETTINGS = { peek: "all", holdMs: 450, adminTap: true, lists: null };
 
 function demoStore() {
   const K = { cocktails: "zg_cocktails", users: "zg_users", session: "zg_session", comments: "zg_comments", settings: "zg_settings" };
@@ -173,7 +174,11 @@ async function firebaseStore() {
       try { await A.sendEmailVerification(cred.user); } catch {}
       user = toUser(cred.user); listeners.forEach((f) => f(user));
     }),
-    signInGoogle: wrap(async () => { await A.signInWithPopup(auth, new A.GoogleAuthProvider()); }),
+    signInGoogle: wrap(async () => {
+      const p = new A.GoogleAuthProvider();
+      p.setCustomParameters({ prompt: "select_account" }); // 휴대폰에 로그인된 계정으로 자동 진입하지 않고 매번 계정 선택
+      await A.signInWithPopup(auth, p);
+    }),
     signOut: wrap(async () => { await A.signOut(auth); }),
 
     list: wrap(async () => {
@@ -243,7 +248,11 @@ export async function createStore() {
   const forceDemo = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).has("demo");
   if (hasFirebase && !forceDemo) {
     try { return await firebaseStore(); }
-    catch (e) { console.error("Firebase 초기화 실패, 데모 모드로 전환", e); }
+    catch (e) {
+      console.error("Firebase 초기화 실패", e);
+      // 실제 사이트에서는 데모 모드(데모 관리자 계정이 있음)로 넘어가지 않음
+      if (!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) throw new Error("서버에 연결하지 못했어요. 인터넷 연결을 확인하고 다시 열어주세요.");
+    }
   }
   return demoStore();
 }

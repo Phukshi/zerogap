@@ -1,4 +1,4 @@
-import { createStore, DEFAULT_SETTINGS } from "./store.js?v=7";
+import { createStore, DEFAULT_SETTINGS } from "./store.js?v=9";
 
 // ───────────────────────── 상수 ─────────────────────────
 const CATEGORIES = ["보드카", "진", "럼", "데킬라", "위스키", "와인·맥주", "리큐르·기타"];
@@ -65,6 +65,60 @@ async function getAll(force = false) {
   if (!cache || force) cache = await store.list();
   return cache;
 }
+const LIST_DEFAULTS = { category: CATEGORIES, method: METHODS, glass: GLASSES };
+const LIST_LABEL = { category: "베이스", method: "기법", glass: "글라스" };
+// 관리자가 정한 목록 + 이미 메뉴에 쓰인 값(목록에서 지웠어도 사라지지 않게)
+function listOf(kind, menus = cache || []) {
+  const base = settings?.lists?.[kind] || LIST_DEFAULTS[kind];
+  const used = menus.map((c) => c[kind]).filter(Boolean);
+  return [...new Set([...base, ...used])];
+}
+async function saveLists(kind, arr) {
+  const st = await getSettings();
+  const next = { ...st, lists: { ...LIST_DEFAULTS, ...(st.lists || {}), [kind]: arr } };
+  await store.saveSettings(next);
+  settings = next;
+}
+// 직접 입력 시트: 새 항목을 받아 공용 목록에 추가하고 그 값을 돌려줌
+function askNewOption(kind) {
+  return new Promise((resolve) => {
+    let done = false;
+    const el = openSheet(`
+      <form class="sheet-body new-opt">
+        <h3>새 ${LIST_LABEL[kind]} 추가</h3>
+        <p class="muted small">추가하면 다른 메뉴에서도 바로 고를 수 있어요.</p>
+        <input class="input" name="v" maxlength="20" placeholder="예: ${kind === "category" ? "소주" : kind === "method" ? "롤링" : "티키"}" autocomplete="off" required>
+        <div class="peek-actions"><button type="button" class="btn" data-close>취소</button><button class="btn btn-primary">추가</button></div>
+      </form>`);
+    const f = $("form", el);
+    setTimeout(() => f.v.focus(), 350);
+    f.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const v = f.v.value.replace(/\s+/g, " ").trim();
+      if (!v) return;
+      const cur = listOf(kind);
+      try { if (!cur.includes(v)) { await saveLists(kind, [...(settings?.lists?.[kind] || LIST_DEFAULTS[kind]), v]); toast(`'${v}'을(를) 목록에 추가했어요`); } }
+      catch (err) { toast(err.message); }
+      done = true; resolve(v); closeSheet();
+    });
+    // 시트가 닫히면(취소) null
+    const obs = new MutationObserver(() => { if (!el.isConnected) { obs.disconnect(); if (!done) resolve(null); } });
+    obs.observe(document.body, { childList: true });
+  });
+}
+const optionsHTML = (kind, cur, emptyLabel) =>
+  `${emptyLabel ? `<option value="">${emptyLabel}</option>` : ""}${listOf(kind).map((v) => `<option ${v === cur ? "selected" : ""}>${esc(v)}</option>`).join("")}<option value="__new">＋ 직접 입력…</option>`;
+
+// 사진 가운데 이름 (옵션)
+const titleOverlay = (c) => c.showTitle && c.name ? `<div class="photo-title"><b>${esc(c.name)}</b>${c.nameEn ? `<span>${esc(c.nameEn)}</span>` : ""}</div>` : "";
+
+// 메뉴 삭제 (관리자)
+async function deleteMenu(c, after = "#/admin") {
+  if (!confirm(`'${c.name}' 메뉴를 삭제할까요?\n좋아요와 후기도 함께 보이지 않게 되고, 되돌릴 수 없어요.`)) return false;
+  try { await store.remove(c.id); cache = null; toast("삭제했어요"); location.hash = after; return true; }
+  catch (e) { toast(e.message); return false; }
+}
+
 let settings = null; // 관리자 설정 캐시
 async function getSettings(force = false) {
   if (!settings || force) settings = await store.getSettings().catch(() => ({ ...DEFAULT_SETTINGS }));
@@ -151,7 +205,7 @@ function peekRecipe(c) {
   openSheet(`
     <div class="sheet-body peek">
       <div class="peek-top">
-        <img src="${esc(c.image || "")}" alt="">
+        <div class="peek-img"><img src="${esc(c.image || "")}" alt="">${titleOverlay(c)}</div>
         <div class="recipe">${recipeHTML(c)}</div>
       </div>
       <div class="peek-actions">
@@ -221,7 +275,7 @@ function renderNav() {
   $("#tabLogin")?.addEventListener("click", (e) => { e.preventDefault(); openAuth(); });
   $("#tabLogout")?.addEventListener("click", async (e) => {
     e.preventDefault();
-    if (!confirm(`${u.name}님, 로그아웃할까요?`)) return;
+    if (!confirm(`${u.name}님 (${u.email || ""})${u.isAdmin ? " · 관리자" : ""}\n로그아웃할까요?`)) return;
     setGuest(true); await store.signOut(); toast("로그아웃했어요");
   });
   $("#logoutBtn")?.addEventListener("click", async () => { setGuest(true); await store.signOut(); toast("로그아웃했어요"); });
@@ -378,7 +432,8 @@ function recipeHTML(c) {
 async function viewHome() {
   const [all, st] = await Promise.all([getAll(), getSettings()]);
   const peekOn = canPeek(st);
-  const counts = Object.fromEntries(CATEGORIES.map((c) => [c, all.filter((x) => x.category === c).length]));
+  const CATS = listOf("category", all);
+  const counts = Object.fromEntries(CATS.map((c) => [c, all.filter((x) => x.category === c).length]));
   const totalLikes = all.reduce((a, c) => a + (c.likes?.length || 0), 0);
   const names = all.slice(0, 30).map((c) => c.nameEn || c.name);
   // 좋아요 많은 순 상위 3개 (없으면 대표 메뉴)
@@ -392,7 +447,7 @@ async function viewHome() {
       <p class="hero-sub">한 잔과 나 사이, <b>거리 0</b>. 오늘 기분에 딱 맞는 한 잔을 골라보세요. ${adminTaps(st) ? "사진을 누르면 레시피가 바로 떠요." : peekOn ? "사진을 <b>꾹 누르면</b> 레시피가 바로 보여요." : "사진을 누르면 레시피가 열려요."}</p>
       <div class="hero-stats">
         <span class="stat"><b>${all.length}</b>가지 칵테일</span>
-        <span class="stat"><b>${CATEGORIES.filter((c) => counts[c]).length}</b>가지 베이스</span>
+        <span class="stat"><b>${CATS.filter((c) => counts[c]).length}</b>가지 베이스</span>
         <span class="stat"><b>${totalLikes}</b>개의 좋아요</span>
       </div>
       </div>
@@ -404,7 +459,7 @@ async function viewHome() {
     <div class="toolbar">
       <label class="search">${ICON.search}<input class="input" id="q" type="search" placeholder="이름·재료로 찾기 (예: 진토닉, 깔루아)" value="${esc(filter.q)}" aria-label="검색"></label>
       <div class="chips" id="chips">
-        ${["전체", ...CATEGORIES].map((c) => `<button class="chip ${filter.cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span class="n">${c === "전체" ? all.length : counts[c]}</span></button>`).join("")}
+        ${["전체", ...CATS.filter((c) => counts[c])].map((c) => `<button class="chip ${filter.cat === c ? "on" : ""}" data-cat="${esc(c)}">${esc(c)}<span class="n">${c === "전체" ? all.length : counts[c]}</span></button>`).join("")}
       </div>
     </div>
     <div class="grid" id="grid"></div>
@@ -418,7 +473,7 @@ async function viewHome() {
     $("#grid").innerHTML = list.length
       ? list.map((c, i) => `
         <a class="card${peekOn ? " peekable" : ""}" href="#/c/${encodeURIComponent(c.id)}" data-id="${esc(c.id)}" style="--i:${Math.min(i, 24)}" draggable="false">
-          <img src="${esc(c.image || "")}" alt="${esc(c.name)}" loading="lazy" decoding="async" draggable="false">
+          <img src="${esc(c.image || "")}" alt="${esc(c.name)}" loading="lazy" decoding="async" draggable="false">${titleOverlay(c)}
           <div class="card-body">
             <div class="card-text">
               <span class="card-cat">${esc(c.category || "")}</span>
@@ -471,14 +526,14 @@ async function viewDetail(id) {
   setView(`
     <a class="back" href="#/">${ICON.back} 전체 메뉴</a>
     <article class="detail">
-      <div class="photo"><img src="${esc(c.image || "")}" alt="${esc(c.name)}"><div class="photo-glow"></div>
+      <div class="photo"><img src="${esc(c.image || "")}" alt="${esc(c.name)}">${titleOverlay(c)}<div class="photo-glow"></div>
         <button class="like-fab ${liked() ? "on" : ""}" id="likeBtn" aria-pressed="${liked()}" aria-label="좋아요">${ICON.heart}<b id="likeN">${c.likes?.length || 0}</b></button>
       </div>
       <div class="recipe">
         ${recipeHTML(c)}
         <div class="actions">
           <button class="btn" id="shareBtn">${ICON.share} 공유</button>
-          ${u?.isAdmin ? `<a class="btn btn-ghost" href="#/admin/edit/${encodeURIComponent(c.id)}">레시피 수정</a>` : ""}
+          ${u?.isAdmin ? `<a class="btn btn-ghost" href="#/admin/edit/${encodeURIComponent(c.id)}">레시피 수정</a><button class="btn btn-ghost btn-del" id="delMenu">메뉴 삭제</button>` : ""}
         </div>
         <section class="panel" id="comments">
           <h3>한 줄 후기 · Comments <span id="cmN"></span></h3>
@@ -499,6 +554,7 @@ async function viewDetail(id) {
   window.scrollTo({ top: 0 });
 
   $("#nudgeLogin")?.addEventListener("click", () => openAuth());
+  $("#delMenu")?.addEventListener("click", () => deleteMenu(c, "#/"));
   $("#likeBtn").addEventListener("click", async (e) => {
     if (!store.user) return openAuth();
     const btn = e.currentTarget;
@@ -600,6 +656,10 @@ async function viewAdmin() {
         <div class="seg seg-2">${opt("adminTap", true, "켜기", st.adminTap)}${opt("adminTap", false, "끄기", st.adminTap)}</div>
       </div>
     </section>
+    <section class="ed-section settings" id="lists">
+      <h3 class="set-title">선택 목록 관리 <span class="muted small">메뉴 편집 화면의 드롭다운 항목</span></h3>
+      <div id="listsBody"></div>
+    </section>
     <div class="toolbar" style="position:static;background:none">
       <label class="search">${ICON.search}<input class="input" id="aq" type="search" placeholder="메뉴 검색"></label>
     </div>
@@ -623,13 +683,30 @@ async function viewAdmin() {
       </div>`).join("") || `<div class="empty">검색 결과가 없어요.</div>`;
     $$("[data-del]", $("#alist")).forEach((b) => b.addEventListener("click", async () => {
       const c = all.find((x) => x.id === b.dataset.del);
-      if (!confirm(`'${c.name}' 메뉴를 삭제할까요? 되돌릴 수 없어요.`)) return;
-      try { await store.remove(c.id); all.splice(all.indexOf(c), 1); cache = null; draw($("#aq").value); toast("삭제했어요"); }
-      catch (e) { toast(e.message); }
+      if (await deleteMenu(c, "#/admin")) { all.splice(all.indexOf(c), 1); draw($("#aq").value); }
     }));
   };
   draw();
   $("#aq").addEventListener("input", (e) => draw(e.target.value));
+  const drawLists = () => {
+    $("#listsBody").innerHTML = ["category", "method", "glass"].map((k) => {
+      const mine = settings?.lists?.[k] || LIST_DEFAULTS[k];
+      return `<div class="list-row"><b>${LIST_LABEL[k]}</b><div class="opt-chips">${mine.map((v, i) => `<span class="opt-chip">${esc(v)}<button type="button" data-lk="${k}" data-li="${i}" aria-label="${esc(v)} 빼기">${ICON.x}</button></span>`).join("")}<button type="button" class="opt-add" data-ladd="${k}">+ 추가</button></div></div>`;
+    }).join("") + `<p class="small muted" style="margin:10px 0 0">목록에서 빼도 이미 그 값을 쓰는 메뉴는 그대로 유지돼요.</p>`;
+  };
+  drawLists();
+  $("#lists").addEventListener("click", async (e) => {
+    const add = e.target.closest("[data-ladd]");
+    if (add) { if (await askNewOption(add.dataset.ladd)) drawLists(); return; }
+    const del = e.target.closest("[data-lk]");
+    if (!del) return;
+    const k = del.dataset.lk;
+    const mine = [...(settings?.lists?.[k] || LIST_DEFAULTS[k])];
+    const v = mine[+del.dataset.li];
+    if (!confirm(`${LIST_LABEL[k]} 목록에서 '${v}'을(를) 뺄까요?`)) return;
+    mine.splice(+del.dataset.li, 1);
+    try { await saveLists(k, mine); drawLists(); toast("목록에서 뺐어요"); } catch (err) { toast(err.message); }
+  });
   $("#settings").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-set]");
     if (!b || b.classList.contains("on")) return;
@@ -678,12 +755,12 @@ function parseBulk(text) {
 
 async function viewEditor(id) {
   if (!adminGuard()) return;
-  const all = await getAll();
+  const [all] = await Promise.all([getAll(), getSettings()]);
   const orig = id ? all.find((x) => x.id === id) || (await store.get(id)) : null;
   if (id && !orig) return setView(`<div class="empty">메뉴를 찾을 수 없어요.</div>`);
   const d = orig
-    ? JSON.parse(JSON.stringify({ name: orig.name, nameEn: orig.nameEn || "", category: orig.category || CATEGORIES[0], method: orig.method || "", glass: orig.glass || "", image: orig.image || "", description: orig.description || "", ingredients: orig.ingredients?.length ? orig.ingredients : [{ name: "", amount: "" }], steps: orig.steps || [] }))
-    : { name: "", nameEn: "", category: CATEGORIES[0], method: "", glass: "", image: "", description: "", ingredients: [{ name: "", amount: "" }, { name: "", amount: "" }], steps: [] };
+    ? JSON.parse(JSON.stringify({ name: orig.name, nameEn: orig.nameEn || "", category: orig.category || listOf("category")[0], method: orig.method || "", glass: orig.glass || "", image: orig.image || "", showTitle: !!orig.showTitle, description: orig.description || "", ingredients: orig.ingredients?.length ? orig.ingredients : [{ name: "", amount: "" }], steps: orig.steps || [] }))
+    : { name: "", nameEn: "", category: listOf("category")[0], method: "", glass: "", image: "", showTitle: true, description: "", ingredients: [{ name: "", amount: "" }, { name: "", amount: "" }], steps: [] };
   const ingNames = [...new Set(all.flatMap((c) => (c.ingredients || []).map((i) => i.name)).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
   let dirty = false;
 
@@ -696,11 +773,12 @@ async function viewEditor(id) {
         <section class="ed-section">
           <h3><span class="num">1</span>사진<span class="sub">세로 3:4로 자동 맞춤</span></h3>
           <div class="shot">
-            <div class="shot-prev" id="shotPrev">${d.image ? `<img src="${esc(d.image)}" alt="">` : "사진을<br>추가해주세요"}</div>
+            <div class="shot-prev" id="shotPrev"></div>
             <div class="shot-btns">
               <label class="btn btn-primary">${ICON.camera} 사진 찍기<input type="file" accept="image/*" capture="environment" id="camIn"></label>
               <label class="btn">${ICON.image} 앨범에서 선택<input type="file" accept="image/*" id="fileIn"></label>
               <span class="small muted">휴대폰에서는 카메라가 바로 열려요.</span>
+              <label class="switch"><input type="checkbox" id="showTitle" ${d.showTitle ? "checked" : ""}><span class="sw" aria-hidden="true"></span><span><b>사진 가운데 이름 표시</b><small>사진에 이미 이름이 적혀 있으면 꺼주세요</small></span></label>
             </div>
           </div>
         </section>
@@ -712,11 +790,11 @@ async function viewEditor(id) {
             <label class="field"><span>영문 이름</span><input class="input" data-k="nameEn" value="${esc(d.nameEn)}" placeholder="Moscow Mule" maxlength="60"></label>
           </div>
           <div class="row2">
-            <label class="field"><span>베이스</span><select class="select" data-k="category">${CATEGORIES.map((c) => `<option ${c === d.category ? "selected" : ""}>${c}</option>`).join("")}</select></label>
-            <label class="field"><span>기법</span><select class="select" data-k="method"><option value="">선택 안 함</option>${METHODS.map((c) => `<option ${c === d.method ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+            <label class="field"><span>베이스</span><select class="select" data-k="category">${optionsHTML("category", d.category)}</select></label>
+            <label class="field"><span>기법</span><select class="select" data-k="method">${optionsHTML("method", d.method, "선택 안 함")}</select></label>
           </div>
           <div class="row2">
-            <label class="field"><span>글라스</span><select class="select" data-k="glass"><option value="">선택 안 함</option>${GLASSES.map((c) => `<option ${c === d.glass ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+            <label class="field"><span>글라스</span><select class="select" data-k="glass">${optionsHTML("glass", d.glass, "선택 안 함")}</select></label>
             <span></span>
           </div>
           <label class="field"><span>한 줄 소개</span><textarea class="textarea" data-k="description" maxlength="200" placeholder="예: 생강의 알싸함과 라임의 상큼함이 어우러진 클래식">${esc(d.description)}</textarea></label>
@@ -750,13 +828,15 @@ async function viewEditor(id) {
       </aside>
     </div>
     <div class="save-bar">
+      ${orig ? `<button class="btn btn-ghost btn-del" id="delMenu">삭제</button>` : ""}
       <a class="btn btn-ghost" href="#/admin">취소</a>
       <button class="btn btn-primary" id="saveBtn">${orig ? "변경사항 저장" : "메뉴 등록"}</button>
     </div>
   `);
 
   let focusRow = 0;
-  const preview = () => { $("#preview").innerHTML = recipeHTML(d); };
+  const drawShot = () => { $("#shotPrev").innerHTML = d.image ? `<img src="${esc(d.image)}" alt="">${titleOverlay(d)}` : "사진을<br>추가해주세요"; };
+  const preview = () => { $("#preview").innerHTML = recipeHTML(d); drawShot(); };
   const touch = () => { dirty = true; preview(); };
 
   const drawIngs = () => {
@@ -818,7 +898,20 @@ async function viewEditor(id) {
   };
   drawIngs(); drawSteps(); preview();
 
-  $$("[data-k]").forEach((el) => el.addEventListener("input", () => { d[el.dataset.k] = el.value; touch(); }));
+  $$("[data-k]").forEach((el) => el.addEventListener(el.tagName === "SELECT" ? "change" : "input", async () => {
+    if (el.value === "__new") {
+      const k = el.dataset.k;
+      const v = await askNewOption(k);
+      if (v) d[k] = v;
+      el.innerHTML = optionsHTML(k, d[k], k === "category" ? "" : "선택 안 함");
+      el.value = d[k] || "";
+      touch();
+      return;
+    }
+    d[el.dataset.k] = el.value; touch();
+  }));
+  $("#showTitle").addEventListener("change", (e) => { d.showTitle = e.target.checked; touch(); });
+  $("#delMenu")?.addEventListener("click", async () => { const was = dirty; dirty = false; if (!(await deleteMenu(orig, "#/admin"))) dirty = was; });
   $("#addIng").addEventListener("click", () => {
     d.ingredients.push({ name: "", amount: "" }); drawIngs(); touch();
     $(`.ing-row[data-i="${d.ingredients.length - 1}"] [data-f="name"]`).focus();
@@ -848,9 +941,8 @@ async function viewEditor(id) {
     $("#shotPrev").innerHTML = "처리 중…";
     try {
       d.image = await processPhoto(f);
-      $("#shotPrev").innerHTML = `<img src="${d.image}" alt="">`;
       touch();
-    } catch (err) { toast(err.message); $("#shotPrev").innerHTML = d.image ? `<img src="${esc(d.image)}" alt="">` : "다시 시도해주세요"; }
+    } catch (err) { toast(err.message); drawShot(); }
     e.target.value = "";
   };
   $("#camIn").addEventListener("change", onFile);
@@ -916,8 +1008,11 @@ async function route() {
 (async function boot() {
   playIntro(); // 데이터를 불러오는 동안 인트로가 먼저 화면을 덮음
   setView(`<div class="empty" style="border:0">Bar-0갑 여는 중…</div>`);
-  store = await createStore();
-  await store.init();
+  try { store = await createStore(); await store.init(); }
+  catch (e) {
+    setView(`<div class="empty">${esc(e.message)}<br><br><button class="btn btn-primary" onclick="location.reload()">다시 열기</button></div>`);
+    return;
+  }
   if (store.mode === "demo") {
     const b = $("#demoBanner");
     b.hidden = false;
