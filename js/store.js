@@ -1,5 +1,5 @@
 // 데이터·로그인 계층. Firebase 설정이 있으면 Firebase, 없으면 브라우저 저장소(데모 모드)를 씁니다.
-import { config } from "./config.js?v=12";
+import { config } from "./config.js?v=13";
 
 const FB_VER = "10.14.1";
 const hasFirebase = !!(config.firebase && config.firebase.apiKey && config.firebase.projectId);
