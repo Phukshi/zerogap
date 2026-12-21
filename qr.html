@@ -31,7 +31,9 @@
 
     /* ── 종이 ── */
     .stage { padding: 24px 12px 60px; display: grid; justify-items: center; gap: 24px; }
-    .sheet { width: 210mm; height: 297mm; background: var(--bg); position: relative; overflow: hidden; box-shadow: 0 30px 80px -20px rgba(0,0,0,.8); transform-origin: top center; }
+    .frame { position: relative; }
+    .sheet { width: 210mm; height: 297mm; background: var(--bg); position: relative; overflow: hidden; box-shadow: 0 30px 80px -20px rgba(0,0,0,.8); transform-origin: top left; }
+    html, body { overflow-x: hidden; }
     .light .sheet { background: #fff; }
 
     /* 공용 카드 */
@@ -87,6 +89,7 @@
       .tools { display: none; }
       .stage { padding: 0; display: block; }
       .sheet { box-shadow: none; transform: none !important; margin: 0; }
+      .frame { width: auto !important; height: auto !important; overflow: visible !important; }
       /* 인쇄기에서 흐린 그림자·글자 그라데이션이 덩어리로 찍히지 않게 단색으로 */
       .qr { box-shadow: 0 0 0 .4mm rgba(255,255,255,.25) !important; }
       .light .qr { box-shadow: 0 0 0 .4mm #15121c !important; }
@@ -109,7 +112,7 @@
     <p class="tip">인쇄 창에서 용지 A4, 여백 없음, <b>배경 그래픽</b>을 켜주세요. 잉크를 아끼려면 밝은 배경을 고르세요.</p>
   </div>
 
-  <div class="stage"><div class="sheet" id="sheet"></div></div>
+  <div class="stage"><div class="frame" id="frame"><div class="sheet" id="sheet"></div></div></div>
 
   <template id="cardTpl">
     <div class="card">
@@ -139,11 +142,15 @@
       fit();
     }
     // 화면 폭에 맞춰 종이 미리보기 축소
+    // (종이 크기 그대로 두면 휴대폰에서 화면이 옆으로 넓어지므로, 축소한 크기만큼만 자리를 차지하게 함)
+    const frame = document.getElementById("frame");
     function fit() {
-      const mm = sheet.offsetWidth;
-      const s = Math.min(1, (window.innerWidth - 24) / mm);
+      const w = sheet.offsetWidth, h = sheet.offsetHeight;
+      const s = Math.min(1, (document.documentElement.clientWidth - 24) / w);
       sheet.style.transform = s < 1 ? `scale(${s})` : "";
-      sheet.style.marginBottom = s < 1 ? `${-(1 - s) * sheet.offsetHeight}px` : "";
+      frame.style.width = `${w * s}px`;
+      frame.style.height = `${h * s}px`;
+      frame.style.overflow = "hidden";
     }
     function seg(id, fn) {
       const el = document.getElementById(id);
@@ -157,7 +164,7 @@
     seg("theme", (v) => document.body.classList.toggle("light", v === "light"));
     document.getElementById("printBtn").addEventListener("click", () => window.print());
     window.addEventListener("resize", fit);
-    window.addEventListener("beforeprint", () => { sheet.style.transform = ""; sheet.style.marginBottom = ""; });
+    window.addEventListener("beforeprint", () => { sheet.style.transform = ""; frame.style.width = frame.style.height = ""; frame.style.overflow = ""; });
     window.addEventListener("afterprint", fit);
     // 주소로 바로 고르기: qr.html?layout=cards&theme=light
     const q = new URLSearchParams(location.search);
