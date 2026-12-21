@@ -437,15 +437,22 @@ async function viewHome() {
   const counts = Object.fromEntries(CATS.map((c) => [c, all.filter((x) => x.category === c).length]));
   const totalLikes = all.reduce((a, c) => a + (c.likes?.length || 0), 0);
   const names = all.slice(0, 30).map((c) => c.nameEn || c.name);
-  // 좋아요 많은 순 상위 3개 (없으면 대표 메뉴)
-  const pick = [...all].sort((a, b) => (b.likes?.length || 0) - (a.likes?.length || 0) || (a.order || 0) - (b.order || 0)).slice(0, 3);
-  if (!all.some((c) => c.likes?.length)) { const fav = ["m028", "m076", "m086"]; pick.splice(0, 3, ...fav.map((f) => all.find((c) => c.id === f)).filter(Boolean)); while (pick.length < 3 && all[pick.length]) pick.push(all[pick.length]); }
+  // 맨 위 사진 3장: 좋아요 많은 순 → 모자란 자리는 기본 대표 메뉴 → 그래도 모자라면 메뉴 순서대로
+  const liked = all.filter((c) => c.likes?.length).sort((a, b) => b.likes.length - a.likes.length || (a.order || 0) - (b.order || 0));
+  const FAV = ["m076", "m028", "m086"]; // 기본: 가운데 에스프레소 마티니, 왼쪽 네그로니, 오른쪽 코스모폴리탄
+  const pick = [];
+  for (const c of [...liked, ...FAV.map((f) => all.find((x) => x.id === f)), ...all]) {
+    if (pick.length === 3) break;
+    if (c && !pick.includes(c)) pick.push(c);
+  }
+  // 1위를 가운데(맨 앞) 카드에: 화면 순서 = [2위, 1위, 3위]
+  if (pick.length >= 2) [pick[0], pick[1]] = [pick[1], pick[0]];
   setView(`
     <section class="hero">
       <div class="hero-copy">
       <span class="hero-eyebrow">Cocktail Menu · ${new Date().getFullYear()}</span>
       <h1 class="hero-title" aria-label="Bar-0갑"><span class="zero-wrap"><span class="bar">Bar</span><span class="zero">0</span></span><span>갑</span><span class="en">zero gap</span></h1>
-      <p class="hero-sub">한 잔과 나 사이, <b>거리 0</b>. 오늘 기분에 딱 맞는 한 잔을 골라보세요. ${adminTaps(st) ? "사진을 누르면 레시피가 바로 떠요." : peekOn ? "사진을 <b>꾹 누르면</b> 레시피가 바로 보여요." : "사진을 누르면 레시피가 열려요."}</p>
+      <p class="hero-sub"><span class="hero-line">한잔.. 너와 나 사이 <b>거리 0(Zero)</b></span><span class="hero-line">오늘 기분에 맞는 한잔을 골라보세요!</span><span class="hero-hint">${adminTaps(st) ? "사진을 누르면 레시피가 바로 떠요" : peekOn ? "사진을 꾹 누르면 레시피가 바로 보여요" : "사진을 누르면 레시피가 열려요"}</span></p>
       <div class="hero-stats">
         <span class="stat"><b>${all.length}</b>가지 칵테일</span>
         <span class="stat"><b>${CATS.filter((c) => counts[c]).length}</b>가지 베이스</span>

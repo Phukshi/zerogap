@@ -677,3 +677,10 @@ body.intro-on { overflow: hidden; }
 .opt-add { padding: 6px 12px; border-radius: 999px; border: 1px dashed rgba(255,179,92,.5); background: transparent; color: var(--amber); font: inherit; font-size: 13px; font-weight: 700; }
 .new-opt h3 { margin: 0; font-size: 20px; }
 .new-opt p { margin: 0; }
+
+/* v12: 메인 문구 두 줄 + 작은 안내 */
+.hero-sub { display: grid; gap: 4px; }
+.hero-line { display: block; }
+.hero-line:first-child { color: var(--text); font-weight: 600; }
+.hero-line b { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 800; }
+.hero-hint { display: block; margin-top: 6px; font-size: .78em; color: var(--dim); }
