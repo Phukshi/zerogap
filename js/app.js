@@ -437,16 +437,15 @@ async function viewHome() {
   const counts = Object.fromEntries(CATS.map((c) => [c, all.filter((x) => x.category === c).length]));
   const totalLikes = all.reduce((a, c) => a + (c.likes?.length || 0), 0);
   const names = all.slice(0, 30).map((c) => c.nameEn || c.name);
-  // 맨 위 사진 3장: 좋아요 많은 순 → 모자란 자리는 기본 대표 메뉴 → 그래도 모자라면 메뉴 순서대로
+  // TOP 10: 좋아요 많은 순 → 모자란 자리는 기본 대표 메뉴 → 그래도 모자라면 메뉴 순서대로
   const liked = all.filter((c) => c.likes?.length).sort((a, b) => b.likes.length - a.likes.length || (a.order || 0) - (b.order || 0));
-  const FAV = ["m076", "m028", "m086"]; // 기본: 가운데 에스프레소 마티니, 왼쪽 네그로니, 오른쪽 코스모폴리탄
-  const pick = [];
+  const FAV = ["m076", "m028", "m086"]; // 좋아요가 없을 때 1~3위 (에스프레소 마티니, 네그로니, 코스모폴리탄)
+  const top = [];
   for (const c of [...liked, ...FAV.map((f) => all.find((x) => x.id === f)), ...all]) {
-    if (pick.length === 3) break;
-    if (c && !pick.includes(c)) pick.push(c);
+    if (top.length === 10) break;
+    if (c && !top.includes(c)) top.push(c);
   }
-  // 1위를 가운데(맨 앞) 카드에: 화면 순서 = [2위, 1위, 3위]
-  if (pick.length >= 2) [pick[0], pick[1]] = [pick[1], pick[0]];
+  const me = store.user?.uid;
   setView(`
     <section class="hero">
       <div class="hero-copy">
@@ -459,8 +458,17 @@ async function viewHome() {
         <span class="stat"><b>${totalLikes}</b>개의 좋아요</span>
       </div>
       </div>
-      <div class="fan" aria-hidden="true">
-        ${pick.map((c) => `<a href="#/c/${encodeURIComponent(c.id)}" tabindex="-1"><img src="${esc(c.image)}" alt=""><span>${esc(c.name)}</span></a>`).join("")}
+      <div class="top10" aria-label="인기 TOP 10">
+        <div class="t10-head"><b>TOP <span>10</span></b><small>${liked.length ? "좋아요 많은 순" : "추천 메뉴 · 좋아요가 쌓이면 순위가 바뀌어요"}</small></div>
+        <div class="t10-track" id="t10">
+          ${top.map((c, i) => `
+            <a class="t10-card" href="#/c/${encodeURIComponent(c.id)}" data-id="${esc(c.id)}" draggable="false">
+              <img src="${esc(c.image || "")}" alt="${esc(c.name)}" draggable="false" ${i > 2 ? 'loading="lazy"' : ""}>${titleOverlay(c)}
+              <span class="t10-rank">${i + 1}</span>
+              <span class="t10-info"><b>${esc(c.name)}</b><span class="t10-like ${me && c.likes?.includes(me) ? "on" : ""}">${ICON.heartSm}${c.likes?.length || 0}</span></span>
+            </a>`).join("")}
+        </div>
+        <div class="t10-dots" id="t10dots">${top.map((_, i) => `<button type="button" aria-label="${i + 1}위" data-i="${i}"></button>`).join("")}</div>
       </div>
     </section>
     <div class="marquee" aria-hidden="true"><div class="marquee-track">${[...names, ...names].map((n) => `<span>${esc(n)}</span>`).join("")}</div></div>
@@ -517,12 +525,51 @@ async function viewHome() {
   });
   grid.addEventListener("keydown", (e) => { const lk = e.target.closest("[data-like]"); if (lk && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); likeFromCard(lk); } });
   if (peekOn) onLongPress(grid, ".card", st.holdMs || 450, (card) => peekRecipe(byId(card.dataset.id)));
+  setupTop10(byId, st, peekOn);
   $("#q").addEventListener("input", (e) => { filter.q = e.target.value; drawGrid(); });
   $$("#chips .chip").forEach((b) => b.addEventListener("click", () => {
     filter.cat = b.dataset.cat;
     $$("#chips .chip").forEach((x) => x.classList.toggle("on", x === b));
     drawGrid();
   }));
+}
+
+// TOP 10 가로 슬라이드: 가운데 카드를 크게, 몇 초마다 다음 카드로 스르륵
+function setupTop10(byId, st, peekOn) {
+  const track = $("#t10"), dots = $$("#t10dots button");
+  if (!track) return;
+  const cards = $$(".t10-card", track);
+  let cur = 0;
+  const update = () => {
+    const mid = track.scrollLeft + track.clientWidth / 2;
+    let best = 0, bestD = Infinity;
+    cards.forEach((c, i) => {
+      const d = (c.offsetLeft + c.offsetWidth / 2 - mid) / c.offsetWidth; // 가운데로부터 카드 몇 장 거리
+      const a = Math.min(Math.abs(d), 1.4);
+      c.style.setProperty("--k", a.toFixed(3));
+      if (Math.abs(d) < bestD) { bestD = Math.abs(d); best = i; }
+    });
+    if (best !== cur || !dots[cur].classList.contains("on")) { cur = best; dots.forEach((b, i) => b.classList.toggle("on", i === cur)); }
+  };
+  let raf = 0;
+  track.addEventListener("scroll", () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(update); }, { passive: true });
+  const goTo = (i) => { const c = cards[i]; track.scrollTo({ left: c.offsetLeft - (track.clientWidth - c.offsetWidth) / 2, behavior: "smooth" }); };
+  dots.forEach((b) => b.addEventListener("click", () => { goTo(+b.dataset.i); pause(); }));
+  // 자동 넘김: 손대면 잠시 멈췄다가 다시
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let timer = null, idleT = null;
+  const tick = () => { if (!track.isConnected) return stop(); if (document.hidden || document.body.classList.contains("sheet-open")) return; goTo((cur + 1) % cards.length); };
+  const start = () => { if (reduce || timer) return; timer = setInterval(tick, 3200); };
+  const stop = () => { clearInterval(timer); timer = null; };
+  const pause = () => { stop(); clearTimeout(idleT); idleT = setTimeout(start, 6000); };
+  ["pointerdown", "touchstart", "wheel"].forEach((ev) => track.addEventListener(ev, pause, { passive: true }));
+  // 관리자 한 번 탭 → 레시피, 꾹 누르기 → 레시피
+  track.addEventListener("click", (e) => {
+    const card = e.target.closest(".t10-card");
+    if (card && adminTaps(st)) { e.preventDefault(); peekRecipe(byId(card.dataset.id)); }
+  });
+  if (peekOn) onLongPress(track, ".t10-card", st.holdMs || 450, (card) => peekRecipe(byId(card.dataset.id)));
+  requestAnimationFrame(() => { goTo(0); update(); start(); });
 }
 
 // ───────────────────────── 상세 ─────────────────────────
