@@ -240,15 +240,24 @@ async function firebaseStore() {
     }
     return M;
   };
+  // 단계마다 시간 제한: 멈추면 어느 단계인지 알려줌
+  const step = (name, p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error(`알림 등록이 멈췄어요 (${name} 단계). 앱을 완전히 닫았다가 다시 열고 시도해주세요.`)), ms))]);
+  const activeSW = async () => {
+    let reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) reg = await navigator.serviceWorker.register("sw.js");
+    if (reg.active) return reg;
+    const sw = reg.installing || reg.waiting;
+    if (sw) await new Promise((ok, bad) => sw.addEventListener("statechange", () => { if (sw.state === "activated") ok(); if (sw.state === "redundant") bad(new Error("서비스워커 설치 실패")); }));
+    return reg;
+  };
   const pushSave = async () => {
-    const m = await msg();
-    const reg = await navigator.serviceWorker.register("sw.js");
-    await navigator.serviceWorker.ready;
-    const token = await m.getToken(messaging, { vapidKey: config.vapidKey, serviceWorkerRegistration: reg });
+    const m = await step("준비", msg(), 15000);
+    const reg = await step("서비스워커", activeSW(), 15000);
+    const token = await step("토큰", m.getToken(messaging, { vapidKey: config.vapidKey, serviceWorkerRegistration: reg }), 25000);
     if (!token) throw new Error("알림 등록에 실패했어요. 잠시 후 다시 시도해주세요.");
     const old = localStorage.getItem("zg_push");
     if (old && old !== token) await F.deleteDoc(F.doc(db, "pushTokens", old)).catch(() => {});
-    await F.setDoc(F.doc(db, "pushTokens", token), { uid: user.uid, admin: !!user.isAdmin, ua: navigator.userAgent.slice(0, 200), updatedAt: F.serverTimestamp() });
+    await step("저장", F.setDoc(F.doc(db, "pushTokens", token), { uid: user.uid, admin: !!user.isAdmin, ua: navigator.userAgent.slice(0, 200), updatedAt: F.serverTimestamp() }), 15000);
     localStorage.setItem("zg_push", token);
   };
   const pushOff = async () => {
@@ -344,7 +353,7 @@ async function firebaseStore() {
     enablePush: wrap(async () => {
       if (!user) throw new Error("로그인이 필요해요.");
       // 권한 요청은 버튼을 누른 바로 그 순간에 해야 함(아이폰)
-      const perm = await Notification.requestPermission();
+      const perm = await step("권한", Notification.requestPermission(), 60000);
       if (perm !== "granted") throw new Error(perm === "denied" ? "알림이 차단돼 있어요. 휴대폰 설정에서 이 앱의 알림을 허용해주세요." : "알림이 허용되지 않았어요.");
       await pushSave();
     }),
