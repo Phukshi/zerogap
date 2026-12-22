@@ -171,8 +171,11 @@ exports.listMembers = onCall(async (req) => {
       approved: ADMIN_EMAILS.includes(email) || !!appr[u.uid]?.approved, requested: !!appr[u.uid]?.requested,
     };
   });
-  logger.info("listMembers", { by: t.email, count: members.length });
-  return { members };
+  // 개발자 계정은 개발자 본인이 볼 때만 목록에 포함
+  const isDev = String(t.email).toLowerCase() === ADMIN_EMAILS[0];
+  const visible = isDev ? members : members.filter((m) => !m.dev);
+  logger.info("listMembers", { by: t.email, count: visible.length });
+  return { members: visible };
 });
 
 // 새 회원이 승인을 기다리면 관리자에게 푸시
