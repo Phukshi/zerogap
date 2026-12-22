@@ -769,7 +769,7 @@ async function viewMembers() {
     const box = $("#mList");
     if (!box || !list) return;
     const now = Date.now(), DAY = 86400000;
-    const seen = (m) => Math.max(m.lastSeen, m.lastSignIn);
+    const seen = (m) => (m.dev ? 0 : Math.max(m.lastSeen, m.lastSignIn)); // 개발자 접속 기록은 표시·집계·정렬에서 제외
     $("#mStats").innerHTML = [["전체 회원", list.length, "sum"], ["승인 대기", list.filter((m) => !m.approved).length, "new"], ["오늘 접속", list.filter((m) => seen(m) >= bizStart()).length, "making"], ["7일 내 접속", list.filter((m) => seen(m) >= now - 7 * DAY).length, "done"]]
       .map(([l, n, k]) => `<div class="o-stat st-${k}"><b>${n}</b><span>${l}</span></div>`).join("");
     const k = q.trim().toLowerCase();
@@ -785,8 +785,8 @@ async function viewMembers() {
           <div class="m-top"><b>${esc(m.name || "(이름 없음)")}</b>${m.dev ? `<span class="m-tag adm">개발자</span>` : m.admin ? `<span class="m-tag adm">관리자</span>` : ""}<span class="m-tag">${PROV[m.provider] || esc(m.provider)}</span>${m.disabled ? `<span class="m-tag">정지</span>` : ""}${m.approved ? "" : `<span class="m-tag wait">승인 대기</span>`}</div>
           <div class="m-mail">${esc(m.email)}</div>
           <dl class="m-meta">
-            <div><dt>최근 접속</dt><dd>${when(seen(m))} <small>(${timeAgo(seen(m))})</small></dd></div>
-            <div><dt>마지막 로그인</dt><dd>${when(m.lastSignIn)}</dd></div>
+            ${m.dev ? "" : `<div><dt>최근 접속</dt><dd>${when(seen(m))} <small>(${timeAgo(seen(m))})</small></dd></div>
+            <div><dt>마지막 로그인</dt><dd>${when(m.lastSignIn)}</dd></div>`}
             <div><dt>가입</dt><dd>${when(m.createdAt)}</dd></div>
             <div><dt>주문</dt><dd>${m.orders ? `${m.orders}건 · ${m.cups}잔 <small>(최근 ${when(m.lastOrder)})</small>` : "없음"}</dd></div>
           </dl>
